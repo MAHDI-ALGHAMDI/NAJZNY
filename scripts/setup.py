@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
                     if not doctor.pull_ollama_model(model):
                         print(f"  Could not download {model}.")
         print(f"  Whisper model '{m.whisper_model}' from Hugging Face")
-        if not doctor.prefetch_whisper(m.whisper_model):
+        if not doctor.prefetch_whisper(m.whisper_model, settings.data_dir / "models"):
             print("  faster-whisper is not installed; run `pip install -e .` first.")
         checks = doctor.run_checks(settings, hw)
         print()

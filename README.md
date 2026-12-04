@@ -44,8 +44,8 @@ macOS, Linux, and Windows.
 
 There is no length limit: a 3–4 hour lecture works. The real costs are time and disk space.
 
-- Video files are never loaded whole. Only the audio is extracted (about 450 MB for 4 hours).
-- Transcription reads the audio piece by piece and **saves progress**, so if the app closes it resumes instead of starting over.
+- Files are never loaded whole. Audio is read 10 minutes at a time, straight from the original file (video included), so memory stays low however long the recording is.
+- Transcription **saves progress** after every 10-minute part, so if the app closes it resumes instead of starting over.
 - Summaries are made per section (about 20–30 minutes each) and then combined, so you get both a full summary and a section summary.
 - Chat and exams draw on the whole recording, not just the beginning.
 
@@ -53,21 +53,13 @@ Speed depends on your hardware. An NVIDIA GPU is much faster than a CPU, and on 
 
 ## Installation
 
-You need three things besides Najizni itself: Python, **ffmpeg** (reads audio and video), and **Ollama** (runs the language model locally).
+You need two things besides Najizni itself: **Python 3.11+** and **Ollama** (runs the language model locally). No separate ffmpeg install is needed: audio and video decoding comes bundled with the Python packages.
 
-### 1. Install ffmpeg
-
-| OS | Command |
-|---|---|
-| macOS | `brew install ffmpeg` |
-| Ubuntu / Debian | `sudo apt install ffmpeg` |
-| Windows | `winget install Gyan.FFmpeg` |
-
-### 2. Install Ollama
+### 1. Install Ollama
 
 Download it from <https://ollama.com/download> (macOS, Linux, Windows), then start it.
 
-### 3. Install Najizni
+### 2. Install Najizni
 
 ```bash
 git clone https://github.com/MAHDI-ALGHAMDI/najzny.git
@@ -80,18 +72,18 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-### 4. Check your setup
+### 3. Check your setup
 
 ```bash
 python scripts/setup.py          # check only
 python scripts/setup.py --pull   # also download the models
 ```
 
-This checks Python, ffmpeg and Ollama, detects your RAM and GPU, and picks model sizes that fit your machine. With `--pull` it downloads the models. They are several GB, so expect a wait the first time. Anything missing is listed with the command that fixes it on your OS.
+This checks Python, audio decoding and Ollama, detects your RAM and GPU, and picks model sizes that fit your machine. With `--pull` it downloads the models. They are several GB, so expect a wait the first time. Anything missing is listed with the command that fixes it on your OS.
 
 To choose models yourself, set `NAJIZNI_WHISPER_MODEL`, `NAJIZNI_LLM_MODEL` or `NAJIZNI_EMBED_MODEL`. `NAJIZNI_HOME` changes where your data is stored.
 
-### 5. Run *(planned)*
+### 4. Run *(planned)*
 
 ```bash
 najizni
@@ -105,7 +97,7 @@ Detailed per-OS guides will live in [`docs/`](docs/).
  Audio / Video                         Text / PDF / Word
       │                                       │
       ▼                                       │
- ffmpeg ──► audio extraction                  │
+ PyAV ──► 10-minute audio parts               │
       │                                       │
       ▼                                       ▼
  faster-whisper ──► timestamped transcript ◄── text extraction

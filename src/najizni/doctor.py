@@ -1,4 +1,4 @@
-"""Environment checks: Python, ffmpeg, Ollama and the models Najizni needs.
+"""Environment checks: Python, audio decoding, Ollama and the models Najizni needs.
 
 Used by `scripts/setup.py` now, and by the app's first-run screen later.
 """
@@ -12,16 +12,12 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 from .config import MIN_RAM_GB, Hardware, Settings, has_ram
 
 MIN_PYTHON = (3, 11)
 
-FFMPEG_HELP = {
-    "Darwin": "brew install ffmpeg",
-    "Linux": "sudo apt install ffmpeg   (or your distribution's package manager)",
-    "Windows": "winget install Gyan.FFmpeg   (then reopen the terminal)",
-}
 OLLAMA_HELP = "Install from https://ollama.com/download, then start the Ollama app."
 
 
@@ -42,16 +38,16 @@ def check_python(version: tuple[int, ...] | None = None) -> Check:
     return Check("Python", False, shown, fix="Install Python 3.11 or newer from https://python.org")
 
 
-def check_ffmpeg(os_name: str) -> Check:
-    path = shutil.which("ffmpeg")
-    if path:
-        return Check("ffmpeg", True, path)
-    return Check(
-        "ffmpeg",
-        False,
-        "not found (needed for audio and video files)",
-        fix=FFMPEG_HELP.get(os_name, FFMPEG_HELP["Linux"]),
-    )
+def check_audio_decoder() -> Check:
+    """PyAV bundles ffmpeg's decoders, so no separate ffmpeg install is needed."""
+    try:
+        import av
+    except ImportError:
+        return Check(
+            "Audio/video decoding", False, "PyAV is not installed",
+            fix="pip install -e .   (from the najzny folder)",
+        )
+    return Check("Audio/video decoding", True, f"PyAV {av.__version__}")
 
 
 def check_ram(hw: Hardware) -> Check:
@@ -106,7 +102,7 @@ def run_checks(settings: Settings, hw: Hardware) -> list[Check]:
     return [
         check_python(),
         check_ram(hw),
-        check_ffmpeg(hw.os_name),
+        check_audio_decoder(),
         *check_ollama(settings, ollama_models(settings.ollama_url)),
     ]
 
@@ -119,11 +115,14 @@ def pull_ollama_model(model: str) -> bool:
     return subprocess.run([exe, "pull", model], check=False).returncode == 0
 
 
-def prefetch_whisper(model: str) -> bool:
-    """Download the Whisper model from Hugging Face ahead of the first transcription."""
+def prefetch_whisper(model: str, cache_dir: Path) -> bool:
+    """Download the Whisper model from Hugging Face ahead of the first transcription.
+
+    Uses the same folder as `Transcriber`, so the app finds it later.
+    """
     try:
         from faster_whisper.utils import download_model
     except ImportError:
         return False
-    download_model(model)
+    download_model(model, cache_dir=str(cache_dir))
     return True

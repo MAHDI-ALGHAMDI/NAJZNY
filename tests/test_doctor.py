@@ -16,16 +16,9 @@ def test_python_check():
     assert not doctor.check_python((3, 10, 9)).ok
 
 
-def test_ffmpeg_missing_gives_os_specific_fix(monkeypatch):
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
-    c = doctor.check_ffmpeg("Windows")
-    assert not c.ok and "winget" in c.fix
-    assert "brew" in doctor.check_ffmpeg("Darwin").fix
-
-
-def test_ffmpeg_found(monkeypatch):
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: "/usr/bin/ffmpeg")
-    assert doctor.check_ffmpeg("Linux").ok
+def test_audio_decoder_available():
+    c = doctor.check_audio_decoder()
+    assert c.ok and c.detail.startswith("PyAV")
 
 
 def test_low_ram_is_a_warning_not_a_failure():
