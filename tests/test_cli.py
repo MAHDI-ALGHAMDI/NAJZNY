@@ -89,3 +89,50 @@ def test_library_subject_and_move_commands(home, tmp_path, capsys):
     assert [i.subject for i in library().items()] == ["Modern history"]
 
     assert cli.main(["library", "Chemistry"]) == 1
+
+
+def test_chat_with_a_document(home, tmp_path, monkeypatch, capsys):
+    from .test_rag import FakeChatLLM, WordEmbeddings
+
+    emb = WordEmbeddings()
+    monkeypatch.setattr(llm, "check_llm", lambda s, embeddings=False: None)
+    monkeypatch.setattr(llm, "build_chat_model", lambda s: FakeChatLLM())
+    monkeypatch.setattr(llm, "build_embeddings", lambda s: emb)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("Entropy measures disorder. " * 100, encoding="utf-8")
+
+    assert cli.main(["chat", str(notes), "-q", "What is entropy?", "-q", "Why?"]) == 0
+    out = capsys.readouterr().out
+    assert "Preparing the chat" in out
+    assert "Najizni: Answer 1 [12:00]" in out and "Najizni: Answer 2" in out
+    assert "Sources: [part 1]" in out
+
+    calls = emb.calls
+    assert cli.main(["chat", str(notes), "--new", "-q", "Again?"]) == 0
+    out = capsys.readouterr().out
+    assert "Preparing" not in out and emb.calls == calls  # the index is reused
+    [item] = library().items()
+    turns = (item.path / "chat.json").read_text(encoding="utf-8")
+    assert "Again?" in turns and "Why?" not in turns  # --new forgot the old chat
+
+
+def test_chat_interactive_ends_on_empty_line(home, tmp_path, monkeypatch, capsys):
+    from .test_rag import FakeChatLLM, WordEmbeddings
+
+    monkeypatch.setattr(llm, "check_llm", lambda s, embeddings=False: None)
+    monkeypatch.setattr(llm, "build_chat_model", lambda s: FakeChatLLM())
+    monkeypatch.setattr(llm, "build_embeddings", lambda s: WordEmbeddings())
+    answers = iter(["ما هو الانتروبي؟", ""])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    notes = tmp_path / "notes.txt"
+    notes.write_text("الانتروبي مقياس للفوضى. " * 50, encoding="utf-8")
+    assert cli.main(["chat", str(notes)]) == 0
+    assert "Najizni: Answer 1" in capsys.readouterr().out
+
+
+def test_chat_explains_missing_models(home, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(llm.doctor, "ollama_models", lambda url: [])
+    notes = tmp_path / "notes.txt"
+    notes.write_text("hello", encoding="utf-8")
+    assert cli.main(["chat", str(notes)]) == 1
+    assert "ollama pull" in capsys.readouterr().out

@@ -85,7 +85,7 @@ To choose models yourself, set `NAJIZNI_WHISPER_MODEL`, `NAJIZNI_LLM_MODEL` or `
 
 ### 4. Try it from the command line
 
-The desktop app is still being built. Meanwhile you can already transcribe and summarize:
+The desktop app is still being built. Meanwhile you can already transcribe, summarize and chat:
 
 ```bash
 najizni transcribe lecture.mp4             # add --lang ar or --lang en to skip detection
@@ -94,6 +94,16 @@ najizni summarize meeting.m4a --kind meeting
 najizni summarize chapter4.pdf             # documents work too
 najizni summarize lecture.mp4 --subject History   # put it in a subject (created if new)
 ```
+
+Chat with a lecture or a document. Answers come only from that file and show where they came from, like `[12:40]` or `[p. 3]`:
+
+```bash
+najizni chat lecture.mp4                   # ask in a loop; an empty line ends the chat
+najizni chat chapter4.pdf -q "What are the three laws?"
+najizni chat lecture.mp4 --new             # forget the earlier conversation
+```
+
+The first chat with a file prepares a search index for it (once; it resumes if stopped). The conversation is saved with the file in your library.
 
 Your library, organized by subject:
 

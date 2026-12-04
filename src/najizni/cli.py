@@ -2,6 +2,7 @@
 
     najizni transcribe lecture.mp4 [--subject History] [--lang ar|en]
     najizni summarize lecture.mp4 [--subject History] [--kind lecture|meeting]
+    najizni chat lecture.mp4 [-q "What is entropy?"]   # no -q: ask in a loop
     najizni library                     # subjects and how many files each has
     najizni library History             # the files in one subject
     najizni subject add|rename|delete ...
@@ -108,6 +109,61 @@ def cmd_summarize(args, settings) -> int:
     return 0
 
 
+def _print_answer(answer) -> None:
+    print(f"\nNajizni: {answer.text}")
+    if answer.sources:
+        print("Sources: " + "  ".join(f"[{s.cite}]" for s in answer.sources))
+
+
+def cmd_chat(args, settings) -> int:
+    from . import rag
+    from .llm import LLMUnavailable, build_chat_model, build_embeddings, check_llm
+
+    try:
+        check_llm(settings, embeddings=True)
+    except LLMUnavailable as exc:
+        print(exc)
+        return 1
+
+    item = _add(settings, args)
+    if item.kind == "document":
+        chunks = rag.chunks_from_document(load_document(item.source))
+        kind = "document"
+    else:
+        chunks = rag.chunks_from_transcript(get_transcript(settings, item, args.lang))
+        kind = args.kind
+    if not chunks:
+        print("This file has no text to chat about.")
+        return 1
+
+    embed_model = settings.models.embed_model
+    index = rag.ChatIndex(item.path, build_embeddings(settings), embed_model)
+    if not index.is_ready(chunks):
+        print(f"Preparing the chat: {len(chunks)} pieces with {embed_model}. This runs once per file.")
+        start = time.monotonic()
+        index.build(chunks, on_progress=lambda d, tot: _bar(d, tot, start, "Preparing"))
+        print()
+
+    session = rag.ChatSession(build_chat_model(settings), index, item.path, kind)
+    if args.new:
+        session.clear()
+    if args.question:
+        for q in args.question:
+            _print_answer(session.ask(q))
+        return 0
+
+    print("Ask anything about this file, in Arabic or English. An empty line ends the chat.")
+    while True:
+        try:
+            q = input("\nYou: ").strip()
+        except EOFError:
+            break
+        if not q:
+            break
+        _print_answer(session.ask(q))
+    return 0
+
+
 def cmd_library(args, settings) -> int:
     lib = open_library(settings)
     if args.subject is None:
@@ -166,6 +222,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--kind", choices=["lecture", "meeting"], default="lecture")
     p.add_argument("--lang", choices=["ar", "en"], help="spoken language (default: detect)")
     p.set_defaults(func=cmd_summarize, needs_file=True)
+
+    p = sub.add_parser("chat", help="ask questions about a recording or a document")
+    p.add_argument("file", type=Path)
+    p.add_argument("--subject", help="library subject, e.g. History (created if new)")
+    p.add_argument("--kind", choices=["lecture", "meeting"], default="lecture")
+    p.add_argument("--lang", choices=["ar", "en"], help="spoken language (default: detect)")
+    p.add_argument("-q", "--question", action="append",
+                   help="ask this and exit (can be given more than once)")
+    p.add_argument("--new", action="store_true", help="forget the earlier conversation")
+    p.set_defaults(func=cmd_chat, needs_file=True)
 
     p = sub.add_parser("library", help="list subjects, or the files in one subject")
     p.add_argument("subject", nargs="?")
