@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from . import prompts
 from .content import MAX_SECTION_CHARS, Section
 from .schemas import LectureSummary, MeetingSummary
-from .transcribe import write_json_atomic
+from .storage import write_json_atomic
 
 CHECKPOINT_NAME = "summary.partial.json"
 KINDS = {"lecture": LectureSummary, "meeting": MeetingSummary}

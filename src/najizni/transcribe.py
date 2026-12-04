@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import media
 from .config import Settings
+from .storage import write_json_atomic
 
 CHUNK_SECONDS = 600
 CHECKPOINT_NAME = "transcript.partial.json"
@@ -74,10 +74,6 @@ def _srt_time(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def write_json_atomic(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)  # never leaves a half-written checkpoint
 
 
 ProgressFn = Callable[[float, float], None]  # (seconds done, total seconds)

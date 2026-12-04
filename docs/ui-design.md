@@ -9,7 +9,7 @@ A native desktop app built with Flet. Goal: simple enough for anyone, polished e
 - **Parallel work:** a long job keeps running when you switch sections. You can transcribe one file while you summarize or chat with another.
 - **Workflow setting:** in Settings, *Separate tools* (default) or *Automatic*: add a file once and the steps you tick (transcribe, summarize, prepare chat, make exam) run one after another on the same file.
 - **Jobs at the same time:** a setting (1–3, default 2 for 16 GB of RAM). Extra jobs wait in a queue.
-- **Library:** included in v1, so long files are processed once and reopened later.
+- **Library by subject:** included in v1. You create subjects (History, Physics…); every file belongs to one subject, and new files go to *Unsorted*. Files are processed once and reopened later.
 - **Interface language:** Arabic and English from the start. Arabic uses a full right-to-left layout.
 
 ## Look: "calm study desk"
@@ -22,14 +22,33 @@ A native desktop app built with Flet. Goal: simple enough for anyone, polished e
 | Text | `#14171D` | `#E7E9EE` |
 | Secondary text | `#596273` | `#A0A8B6` |
 | Borders | `#E1E4EA` | `#2A2F3A` |
-| Accent (default teal) | `#0F766E` | `#5EEAD4` |
-| Accent background | `#E3F2EF` | `#123A37` |
+| Accent (default green) | `#15803D` | `#86EFAC` |
+| Accent background | `#E6F4EA` | `#163923` |
 
-- One accent color only, used for the main button, the active section and progress bars. The user can switch it in Settings: teal (default), indigo (`#4338CA` / `#A5B4FC`) or green (`#15803D` / `#86EFAC`).
+- One accent color only, used for the main button, the active section and progress bars. The user can switch it in Settings › Appearance: green (default), teal (`#0F766E` / `#5EEAD4`), indigo (`#4338CA` / `#A5B4FC`), orange (`#C2410C` / `#FDBA74`) or violet (`#6D28D9` / `#C4B5FD`).
 - Light, Dark or System theme.
 - Font: **IBM Plex Sans Arabic**, which covers Arabic and English in one family. Bundled with the app, so it works offline.
 - Rounded corners: 10 px for buttons and inputs, 16 px for cards.
 - Every text color passes WCAG AA contrast (4.5:1) on its background.
+
+## Logo
+
+The name نجزني means "get it done for me", so the mark is about speed and finishing.
+
+- **At rest: logo A, "speed ن".** The letter ن with two short speed lines, as if it is moving forward. Used for the app icon, the sidebar and the first-run screen.
+- **While a job runs: logo D, "progress ring".** The ن sits inside a ring that fills with the real progress of the running jobs (their average). When everything is done the ring closes and the mark goes back to A.
+- **Animation:** the ring grows with progress (stroke-dashoffset), and after it completes it fades out while the speed lines slide back in (about 0.4 s). People who turn on "reduce motion" get the change without the movement.
+- **v1:** the sidebar mark switches to a Flet `ProgressRing` around the ن while jobs run. **v2:** the polished morph between A and D.
+
+SVG (64 × 64 view box, accent color, 4.5 px rounded stroke):
+
+```svg
+<!-- A: speed ن -->
+<path d="M14 30c0 14 10 20 18 20s18-6 18-20"/><circle cx="28" cy="17" r="5"/><path d="M39 13h13M41 21h8"/>
+<!-- D: progress ring (stroke-dasharray 163.4 = full ring) -->
+<circle cx="32" cy="32" r="26" stroke-dasharray="163.4" transform="rotate(-90 32 32)"/>
+<path d="M21 31c0 10 6 14 11 14s11-4 11-14"/><circle cx="32" cy="22" r="3.5"/>
+```
 
 ## Where icons and actions go
 
@@ -38,7 +57,7 @@ The same rule on every screen, so people always know where to look:
 | Place | What goes there |
 |---|---|
 | Sidebar, top | App name, then the four tools: Transcribe, Summarize, Chat, Exam. Icon before the label. |
-| Sidebar, middle | Library (past files). |
+| Sidebar, middle | Library, with your subjects listed under it. |
 | Sidebar, bottom | Language switch and theme button, then Settings. Things you change rarely live at the bottom. |
 | Sidebar badges | Number of running jobs per section, so background work is always visible. |
 | Screen header, end | The screen's main action (e.g. *Add files*, *Summarize*). One accent-colored button per screen. |
@@ -66,7 +85,13 @@ Pick a file, then chat. Each answer ends with source chips such as `[12:40]` or 
 Pick a file, choose the number and type of questions, then *Generate*. Answer, then *Check answers* for a score, the correct answers and explanations. Export to Markdown.
 
 ### Library
-All processed files, with search. Opening one shows its transcript, summary, chat and exam.
+Three levels, so a busy term stays tidy:
+
+1. **Subjects:** your subjects (History, Physics…) with the number of files in each, plus *Unsorted*. *New subject*, rename and delete (only when empty) are here. A search box looks through every subject.
+2. **A subject:** its files, newest first, each with small badges showing what is ready (transcript, summary, exam).
+3. **A file:** the video, audio or document itself, then its transcript, summary and exam, with the actions *Summarize*, *Make exam*, *Chat* and *Move to subject*. Steps not done yet show a button instead of a badge.
+
+When you add a file in any section you can pick its subject; otherwise it goes to *Unsorted* and you can move it later. Removing a file from the library never deletes the original recording.
 
 ### Settings
 Workflow (separate or automatic, steps to run, jobs at the same time), Appearance (theme, accent color, interface language), Models and storage (models in use, data folder, *Run setup check*).

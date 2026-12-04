@@ -14,7 +14,7 @@ Najizni is a free, open-source desktop app for students and professionals. Drop 
 |---|---|
 | **Transcription** | Converts audio and video (mp3, wav, m4a, mp4, mkv) into timestamped text. Arabic and English. Built for long recordings (4+ hours). |
 | **Documents** | Text, PDF and Word (.docx) files skip transcription and go straight to summary, chat and exam. |
-| **Library** | Every file you process is saved, so you can reopen its transcript, summary, chat and exam without processing it again. |
+| **Library** | Organize files by subject (History, Physics…). Every file you process is saved, so you can reopen its transcript, summary, chat and exam without processing it again. |
 | **Summaries** | Short summary, key points, and definitions. Lecture and Meeting styles (meeting style adds decisions and action items). |
 | **Chat (RAG)** | Ask questions about a recording. Answers cite the moment in the recording they came from. |
 | **Exam maker** | Generates multiple-choice and short-answer questions with answers and explanations. Export to Markdown. |
@@ -92,7 +92,19 @@ najizni transcribe lecture.mp4             # add --lang ar or --lang en to skip 
 najizni summarize lecture.mp4              # transcribes first if needed
 najizni summarize meeting.m4a --kind meeting
 najizni summarize chapter4.pdf             # documents work too
+najizni summarize lecture.mp4 --subject History   # put it in a subject (created if new)
 ```
+
+Your library, organized by subject:
+
+```bash
+najizni library                            # subjects and how many files each has
+najizni library History                    # the files in one subject and what is ready
+najizni subject add Physics                # also: subject rename OLD NEW, subject delete NAME
+najizni move lecture.mp4 Physics           # move a file to another subject
+```
+
+Files without a subject go to *Unsorted*. Removing a file from the library never deletes your original recording.
 
 Results (transcript as .txt/.srt, summary as Markdown) are saved in your Najizni data folder, shown by the setup check. Press Ctrl+C at any time: running the same command again continues where it stopped.
 

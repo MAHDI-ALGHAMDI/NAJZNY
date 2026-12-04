@@ -1,6 +1,7 @@
 import pytest
 
 from najizni import cli, config, llm
+from najizni.library import UNSORTED
 
 from .test_summarize import FakeLLM
 
@@ -11,26 +12,22 @@ def home(tmp_path, monkeypatch):
     return tmp_path / "home"
 
 
-def test_library_dir_is_stable_and_readable(home, tmp_path):
-    settings = config.load_settings()
-    a = cli.library_dir(settings, tmp_path / "محاضرة 1.mp4")
-    assert a == cli.library_dir(settings, tmp_path / "محاضرة 1.mp4")
-    assert a.parent == home / "library"
-    assert a.name.startswith("محاضرة_1-")
-    assert cli.library_dir(settings, tmp_path / "other" / "محاضرة 1.mp4") != a
+def library():
+    return cli.open_library(config.load_settings())
 
 
-def test_summarize_a_document(home, tmp_path, monkeypatch, capsys):
+def test_summarize_a_document_into_a_subject(home, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(llm, "check_llm", lambda s: None)
     monkeypatch.setattr(llm, "build_chat_model", lambda s: FakeLLM())
     notes = tmp_path / "notes.txt"
     notes.write_text("الذكاء الاصطناعي يغير طريقة التعلم. " * 20, encoding="utf-8")
 
-    assert cli.main(["summarize", str(notes)]) == 0
+    assert cli.main(["summarize", str(notes), "--subject", "التاريخ"]) == 0
     out = capsys.readouterr().out
     assert "# الملخص" in out  # Arabic text gives an Arabic summary
-    job = cli.library_dir(config.load_settings(), notes)
-    assert (job / "summary.md").exists() and (job / "summary.json").exists()
+    [item] = library().items("التاريخ")
+    assert item.results["summary"]
+    assert (item.path / "summary.md").exists()
 
 
 def test_summarize_without_ollama_explains_the_fix(home, tmp_path, monkeypatch, capsys):
@@ -60,11 +57,35 @@ def test_transcribe_then_reuse(home, tmp_path, monkeypatch, capsys):
     audio = tmp_path / "lecture.wav"
     write_wav(audio, 5)
 
-    assert cli.main(["transcribe", str(audio)]) == 0
-    job = cli.library_dir(config.load_settings(), audio)
-    assert (job / "transcript.srt").read_text(encoding="utf-8").startswith("1\n00:00:01,000")
+    assert cli.main(["transcribe", str(audio), "--subject", "History"]) == 0
+    [item] = library().items("History")
+    assert (item.path / "transcript.srt").read_text(encoding="utf-8").startswith("1\n00:00:01,000")
     assert len(fake.calls) == 1
 
-    assert cli.main(["transcribe", str(audio)]) == 0  # second run reuses the saved transcript
+    assert cli.main(["transcribe", str(audio)]) == 0  # reuses the saved transcript
     assert len(fake.calls) == 1
     assert "Using the saved transcript" in capsys.readouterr().out
+    assert library().items("History")  # no --subject: it stays where it was
+
+
+def test_library_subject_and_move_commands(home, tmp_path, capsys):
+    lecture = tmp_path / "Lecture 3.mp4"
+    lecture.write_bytes(b"x")
+    lib = library()
+    lib.add(lecture, "media")
+
+    assert cli.main(["subject", "add", "History"]) == 0
+    assert cli.main(["move", str(lecture), "History"]) == 0
+    assert cli.main(["library"]) == 0
+    out = capsys.readouterr().out
+    assert "History  (1 files)" in out and f"{UNSORTED}  (0 files)" in out
+
+    assert cli.main(["library", "History"]) == 0
+    assert "Lecture 3  [nothing yet]" in capsys.readouterr().out
+
+    assert cli.main(["subject", "delete", "History"]) == 1  # not empty
+    assert "Move them" in capsys.readouterr().out
+    assert cli.main(["subject", "rename", "History", "Modern history"]) == 0
+    assert [i.subject for i in library().items()] == ["Modern history"]
+
+    assert cli.main(["library", "Chemistry"]) == 1
