@@ -12,7 +12,9 @@ Najizni is a free, open-source desktop app for students and professionals. Drop 
 
 | Feature | What it does |
 |---|---|
-| **Transcription** | Converts audio and video (mp3, wav, m4a, mp4, mkv) into timestamped text. Arabic and English. |
+| **Transcription** | Converts audio and video (mp3, wav, m4a, mp4, mkv) into timestamped text. Arabic and English. Built for long recordings (4+ hours). |
+| **Documents** | Text, PDF and Word (.docx) files skip transcription and go straight to summary, chat and exam. |
+| **Library** | Every file you process is saved, so you can reopen its transcript, summary, chat and exam without processing it again. |
 | **Summaries** | Short summary, key points, and definitions. Lecture and Meeting styles (meeting style adds decisions and action items). |
 | **Chat (RAG)** | Ask questions about a recording. Answers cite the moment in the recording they came from. |
 | **Exam maker** | Generates multiple-choice and short-answer questions with answers and explanations. Export to Markdown. |
@@ -38,7 +40,16 @@ macOS, Linux, and Windows.
 | GPU | Not required | NVIDIA GPU (Linux/Windows) or Apple Silicon makes it faster |
 | Python | 3.11+ | 3.12 |
 
-Transcription on CPU is slower than real time for long recordings. A one-hour lecture may take a while without a GPU.
+## Long recordings
+
+There is no length limit: a 3–4 hour lecture works. The real costs are time and disk space.
+
+- Video files are never loaded whole. Only the audio is extracted (about 450 MB for 4 hours).
+- Transcription reads the audio piece by piece and **saves progress**, so if the app closes it resumes instead of starting over.
+- Summaries are made per section (about 20–30 minutes each) and then combined, so you get both a full summary and a section summary.
+- Chat and exams draw on the whole recording, not just the beginning.
+
+Speed depends on your hardware. An NVIDIA GPU is much faster than a CPU, and on an ordinary laptop a 4-hour lecture can take longer to transcribe than to watch. The app shows progress and time remaining.
 
 ## Installation
 
@@ -69,13 +80,16 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-### 4. Check your setup *(planned)*
+### 4. Check your setup
 
 ```bash
-python scripts/setup.py
+python scripts/setup.py          # check only
+python scripts/setup.py --pull   # also download the models
 ```
 
-This will check Python, ffmpeg and Ollama, detect your RAM and GPU, pick model sizes that fit your machine, and download the models on first run. Model downloads are several GB, so expect a wait the first time.
+This checks Python, ffmpeg and Ollama, detects your RAM and GPU, and picks model sizes that fit your machine. With `--pull` it downloads the models. They are several GB, so expect a wait the first time. Anything missing is listed with the command that fixes it on your OS.
+
+To choose models yourself, set `NAJIZNI_WHISPER_MODEL`, `NAJIZNI_LLM_MODEL` or `NAJIZNI_EMBED_MODEL`. `NAJIZNI_HOME` changes where your data is stored.
 
 ### 5. Run *(planned)*
 
@@ -88,13 +102,13 @@ Detailed per-OS guides will live in [`docs/`](docs/).
 ## How it works
 
 ```
- Audio / Video
-      │
-      ▼
- ffmpeg ──► audio extraction
-      │
-      ▼
- faster-whisper ──► timestamped transcript (Arabic / English)
+ Audio / Video                         Text / PDF / Word
+      │                                       │
+      ▼                                       │
+ ffmpeg ──► audio extraction                  │
+      │                                       │
+      ▼                                       ▼
+ faster-whisper ──► timestamped transcript ◄── text extraction
       │
       ├──► Summary chain ──► summary, key points
       │
@@ -126,13 +140,13 @@ najzny/
 
 ## Roadmap
 
-- [ ] **v0.1**: project scaffold, setup check, transcription
-- [ ] **v0.2**: summaries (lecture style first)
-- [ ] **v0.3**: chat over a recording (RAG)
+- [ ] **v0.1**: project scaffold, setup check, transcription with resume, text/PDF/Word input
+- [ ] **v0.2**: section and full summaries (lecture style first)
+- [ ] **v0.3**: chat over a recording or document (RAG)
 - [ ] **v0.4**: exam maker
-- [ ] **v0.5**: polished desktop UI and installers for macOS, Linux and Windows
+- [ ] **v0.5**: desktop UI (Arabic + English), library, installers for macOS, Linux and Windows
 - [ ] **v1.0**: first stable release
-- [ ] **v2**: AI agent in the chat tab (search the transcript, summarize a section, or quiz on a topic), meeting speaker labels
+- [ ] **v2**: AI agent in the chat tab (search, summarize a section, or quiz on a topic), scanned-PDF OCR, meeting speaker labels
 
 ## Contributing
 

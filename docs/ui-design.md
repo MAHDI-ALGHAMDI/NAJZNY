@@ -1,6 +1,12 @@
-# Najizni interface design (draft for review)
+# Najizni interface design
 
-A native desktop app built with Flet. Goal: simple enough for anyone, polished enough to feel like a real product. Nothing here is implemented yet. This document is for approval before any UI code is written.
+A native desktop app built with Flet. Goal: simple enough for anyone, polished enough to feel like a real product. Nothing here is implemented yet.
+
+## Decisions
+
+- **Layout:** left sidebar.
+- **Library:** included in v1, so long files are processed once and reopened later.
+- **Interface language:** Arabic and English from the start, with a switch in the header. Arabic uses a full right-to-left layout.
 
 ## Principles
 
@@ -39,9 +45,10 @@ The **Library** lists past recordings so a user can reopen their transcript, sum
 ### 1. Upload
 ```
 ┌──────────────────────────────────────────────┐
-│        Drop a lecture or meeting here        │
+│   Drop a lecture, meeting or document here   │
 │              or [ Choose file ]              │
-│        mp3 · wav · m4a · mp4 · mkv           │
+│   Audio/video: mp3 · wav · m4a · mp4 · mkv   │
+│   Documents:   txt · pdf · docx              │
 ├──────────────────────────────────────────────┤
 │  Type:   (•) Lecture   ( ) Meeting           │
 │  Language:  [ Auto-detect ▾ ]                │
@@ -51,11 +58,13 @@ The **Library** lists past recordings so a user can reopen their transcript, sum
    ▓▓▓▓▓▓▓░░░░░░░  Transcribing… 48%  ~6 min left
 ```
 
+Documents (txt, pdf, docx) skip transcription. Long jobs keep running if the user switches screens, and resume after the app is reopened.
+
 ### 2. Transcript
 Scrollable text with timestamps. Click a timestamp to jump. Search box, edit-in-place for fixing mistakes, and **Copy / Export (.txt, .srt, .md)**.
 
 ### 3. Summary
-Cards: **Summary**, **Key points**, **Definitions** (lecture) or **Decisions** and **Action items** (meeting). Buttons: Regenerate, Copy, Export.
+Cards: **Summary**, **Key points**, **Definitions** (lecture) or **Decisions** and **Action items** (meeting). For long recordings, a **Sections** list shows a summary for each 20–30 minute part. Buttons: Regenerate, Copy, Export.
 
 ### 4. Chat
 Chat bubbles. Each answer ends with source chips such as `[12:40]`; clicking one opens that point in the Transcript. A few suggested questions appear on an empty chat.
@@ -73,9 +82,3 @@ Chat bubbles. Each answer ends with source chips such as `[12:40]`; clicking one
 
 ### First-run setup screen
 Shown once: checks Python, ffmpeg and Ollama, detects RAM/GPU, suggests model sizes, then downloads models with a progress bar and the disk location. Each missing piece shows a one-click help link for the user's OS.
-
-## Open questions for review
-
-- Is the left-sidebar layout right, or do you prefer top tabs?
-- Should the Library (past recordings) be in v1 or later?
-- Interface language: Arabic and English from the start, or English first?
