@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets / local config
+.env
+
+# Najizni local data (recordings, transcripts, indexes, downloaded models)
+data/
+models/
+*.sqlite3
+chroma/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

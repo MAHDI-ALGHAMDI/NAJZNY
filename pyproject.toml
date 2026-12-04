@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "najizni"
+version = "0.0.1"
+description = "Local-first app that transcribes, summarizes, chats with, and quizzes you on lectures and meetings."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "flet>=0.25",
+    "faster-whisper>=1.0",
+    "huggingface-hub>=0.24",
+    "langchain>=1.0",
+    "langchain-core>=1.0",
+    "langchain-text-splitters>=1.0",
+    "langchain-ollama>=0.3",
+    "langchain-chroma>=1.0",
+    "chromadb>=1.0",
+    "pydantic>=2.7",
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
