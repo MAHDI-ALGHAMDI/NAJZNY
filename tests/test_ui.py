@@ -6,7 +6,7 @@ import pytest
 
 flet = pytest.importorskip("flet")
 
-from najizni import tasks
+from najizni import config, llm, tasks
 from najizni.ui import app as ui_app
 from najizni.ui import screens
 from najizni.ui.i18n import STRINGS, Text
@@ -44,6 +44,29 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("NAJIZNI_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(ui_app.NajizniApp, "_refresher", lambda self: None)
     return ui_app.NajizniApp(FakePage())
+
+
+def texts(control) -> str:
+    """Every piece of text in a control tree, to look for what the screen shows."""
+    found, stack = [], [control]
+    while stack:
+        c = stack.pop()
+        if isinstance(c, (list, tuple)):
+            stack.extend(c)
+            continue
+        if not isinstance(c, flet.Control):
+            continue
+        for name in ("value", "text", "label", "tooltip"):
+            v = getattr(c, name, None)
+            if isinstance(v, str):
+                found.append(v)
+            elif isinstance(v, flet.Control):
+                stack.append(v)
+        for name in ("content", "controls", "options", "segments", "actions", "title"):
+            v = getattr(c, name, None)
+            if v is not None:
+                stack.append(v)
+    return "\n".join(found)
 
 
 def contrast(a: str, b: str) -> float:
@@ -174,3 +197,74 @@ def test_subject_names_in_arabic(app):
     app.set_pref("language", "ar")
     assert screens.subject_name(app, "Unsorted") == "غير مصنّف"
     assert screens.subject_name(app, "History") == "History"
+
+
+LM_STUDIO = ["qwen2.5-7b-instruct", "text-embedding-bge-m3", "llama-3.1-8b-instruct"]
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_choosing_the_language_model(app, monkeypatch, language):
+    app.set_pref("language", language)
+    app.go("settings")
+    app.set_model_pref("llm_engine", "local_app")
+    assert app.settings.llm_engine == "local_app"
+    assert app.settings.llm_url == "http://localhost:1234/v1"
+    assert app.url_input.value == app.settings.llm_url
+
+    monkeypatch.setattr(llm, "list_models", lambda s: LM_STUDIO)
+    app.connect_models()
+    assert app.model_list == LM_STUDIO and app.model_status[0] == "connected"
+    assert "llama-3.1-8b-instruct" in texts(app.main_slot.content)  # in the model list
+
+    app._chats["x"] = object()
+    app.set_model_pref("llm_model", "llama-3.1-8b-instruct")
+    assert app.settings.models.llm_model == "llama-3.1-8b-instruct"
+    assert app._chats == {}  # the next chat uses the new model
+
+    app.choose_app("llamacpp")
+    assert app.settings.llm_url == "http://localhost:8080/v1"
+    assert app.prefs.llm_model == "" and app.model_list is None  # names belong to one program
+
+    app.url_input.value = "https://api.openai.com/v1"
+    app._url_entered(None)
+    assert app.model_status[0] == "not_local"
+    assert app.settings.llm_url == "http://localhost:8080/v1"  # unchanged
+
+    app.choose_app("custom")
+    app.url_input.value = "http://192.168.1.30:1234/v1"
+    app._url_entered(None)
+    assert app.settings.llm_url == "http://192.168.1.30:1234/v1"
+
+    app.set_model_pref("llm_engine", "ollama")
+    assert app.settings.llm_url == config.DEFAULT_OLLAMA_URL
+
+
+def test_program_not_running(app, monkeypatch):
+    app.go("settings")
+    monkeypatch.setattr(llm, "list_models", lambda s: None)
+    app.connect_models()
+    assert app.model_status == ("not_running", {"name": "Ollama", "url": app.settings.llm_url})
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_choosing_the_whisper_size(app, language):
+    app.set_pref("language", language)
+    app.go("settings")
+    app.set_model_pref("whisper", "fast")
+    assert app.settings.models.whisper_model == "small"
+    app.toggle_advanced()
+    app.set_model_pref("whisper", "large-v3-turbo")
+    assert app.settings.models.whisper_model == "large-v3-turbo"
+    assert "large-v3-turbo" in texts(app.main_slot.content)
+    from najizni.prefs import load_prefs
+    assert load_prefs(app.settings.data_dir).whisper == "large-v3-turbo"  # kept after a restart
+
+
+def test_library_shows_the_whisper_size(app, tmp_path):
+    ui_app._demo(app, tmp_path / "demo")
+    for job in app.jobs.jobs:
+        app.jobs.stop(job.id)
+    item = next(i for i in app.library.items() if i.title == "الثورة الفرنسية")
+    app.go("library")
+    app.open_item(item.id)
+    assert "Transcribed with medium" in texts(app.main_slot.content)

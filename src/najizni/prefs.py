@@ -37,6 +37,12 @@ class Prefs:
     auto_steps: list[str] = field(default_factory=lambda: ["transcribe", "summarize", "chat"])
     parallel_jobs: int = 2
     kind: str = "lecture"  # what most recordings are: lecture or meeting
+    # Models. Empty means "automatic": chosen from the hardware.
+    llm_engine: str = "ollama"  # "ollama" or "local_app" (LM Studio, llama.cpp, Jan...)
+    llm_url: str = ""  # empty: the engine's usual address
+    llm_model: str = ""
+    embed_model: str = ""
+    whisper: str = "auto"  # auto, fast, balanced, best, or an exact size
 
     def clean(self) -> Prefs:
         """Replace anything unknown (an old or hand-edited file) with the default."""
@@ -52,7 +58,21 @@ class Prefs:
         if not isinstance(self.parallel_jobs, int) or isinstance(self.parallel_jobs, bool):
             self.parallel_jobs = 2
         self.parallel_jobs = min(MAX_PARALLEL, max(1, self.parallel_jobs))
+        self._clean_models()
         return self
+
+    def _clean_models(self) -> None:
+        from .config import ENGINES, WHISPER_CHOICES, is_local_url
+
+        if self.llm_engine not in ENGINES:
+            self.llm_engine = "ollama"
+        if self.whisper not in WHISPER_CHOICES:
+            self.whisper = "auto"
+        for name in ("llm_url", "llm_model", "embed_model"):
+            value = getattr(self, name)
+            setattr(self, name, value.strip() if isinstance(value, str) else "")
+        if self.llm_url and not is_local_url(self.llm_url):
+            self.llm_url = ""  # online addresses are never kept: files stay on this computer
 
 
 def load_prefs(data_dir: str | Path) -> Prefs:

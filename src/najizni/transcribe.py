@@ -37,6 +37,7 @@ class Transcript:
     language: str
     duration: float
     segments: list[Segment] = field(default_factory=list)
+    model: str = ""  # the Whisper size that wrote it ("" in files from before v0.6)
 
     @property
     def text(self) -> str:
@@ -48,7 +49,8 @@ class Transcript:
     @classmethod
     def from_dict(cls, data: dict) -> Transcript:
         segs = [Segment(**s) for s in data.get("segments", [])]
-        return cls(data["source"], data["language"], data["duration"], segs)
+        return cls(data["source"], data["language"], data["duration"], segs,
+                   data.get("model", ""))
 
     def to_srt(self) -> str:
         blocks = [
@@ -72,8 +74,6 @@ def _srt_time(seconds: float) -> str:
     m, ms = divmod(ms, 60_000)
     s, ms = divmod(ms, 1000)
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
-
-
 
 
 ProgressFn = Callable[[float, float], None]  # (seconds done, total seconds)
@@ -128,7 +128,11 @@ class Transcriber:
         ckpt_path = work_dir / CHECKPOINT_NAME
 
         stat = path.stat()
-        fingerprint = {"name": path.name, "size": stat.st_size, "mtime": stat.st_mtime}
+        # The model is part of it: progress made with another Whisper size is
+        # not mixed into this one.
+        model_name = self.settings.models.whisper_model
+        fingerprint = {"name": path.name, "size": stat.st_size, "mtime": stat.st_mtime,
+                       "model": model_name}
         state = self._load_checkpoint(ckpt_path, fingerprint)
         if state is None:
             state = {
@@ -179,7 +183,8 @@ class Transcriber:
             for i in range(n_chunks)
             for row in state["chunks"][str(i)]
         ]
-        result = Transcript(path.name, state["language"] or "unknown", duration, segments)
+        result = Transcript(path.name, state["language"] or "unknown", duration, segments,
+                            model_name)
         write_json_atomic(work_dir / "transcript.json", result.to_dict())
         ckpt_path.unlink(missing_ok=True)
         return result
@@ -192,7 +197,7 @@ class Transcriber:
             state = json.loads(ckpt_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        # A different (or edited) file must not reuse old progress.
+        # A different (or edited) file, or another model, must not reuse old progress.
         if state.get("fingerprint") != fingerprint:
             return None
         return state

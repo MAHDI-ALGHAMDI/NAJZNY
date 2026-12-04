@@ -69,3 +69,14 @@ def test_document_chat_and_exam(env, monkeypatch):
     job = run(tasks.make_exam(settings, item, count=3, types="mcq"), "exam")
     assert job.state == DONE and len(job.result.questions) == 3
     assert lib.get(item.id).results["exam"]
+
+
+def test_choosing_another_whisper_size_loads_it(env):
+    from dataclasses import replace
+
+    settings, _, _ = env
+    first = tasks.shared_transcriber(settings)
+    assert tasks.shared_transcriber(settings) is first
+    fast = replace(settings, models=replace(settings.models, whisper_model="small"))
+    second = tasks.shared_transcriber(fast)
+    assert second is not first and second.settings.models.whisper_model == "small"

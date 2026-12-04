@@ -101,3 +101,32 @@ def test_formats():
     assert "01:02:05,000 --> 01:02:06,250" in t.to_srt()
     assert format_time(760) == "12:40"
     assert format_time(3725) == "1:02:05"
+
+
+def test_transcript_records_the_model(tmp_path, settings):
+    audio = tmp_path / "a.wav"
+    write_wav(audio, 3)
+    result = Transcriber(settings, FakeWhisper).transcribe(audio, tmp_path / "job")
+    assert result.model == "tiny"
+    data = json.loads((tmp_path / "job" / "transcript.json").read_text(encoding="utf-8"))
+    assert Transcript.from_dict(data).model == "tiny"
+    del data["model"]  # a transcript from before the model was recorded
+    assert Transcript.from_dict(data).model == ""
+
+
+def test_another_size_does_not_reuse_progress(tmp_path, settings, small_chunks):
+    from dataclasses import replace
+
+    audio = tmp_path / "lecture.wav"
+    write_wav(audio, 25)
+    first = FakeWhisper()
+    calls = []
+    Transcriber(settings, lambda: first).transcribe(
+        audio, tmp_path / "job", should_stop=lambda: calls.append(1) or len(calls) > 2)
+    assert len(first.calls) == 2
+
+    bigger = replace(settings, models=replace(settings.models, whisper_model="small"))
+    second = FakeWhisper()
+    result = Transcriber(bigger, lambda: second).transcribe(audio, tmp_path / "job")
+    assert len(second.calls) == 3  # started again, not mixed with the tiny model's chunks
+    assert result.model == "small"

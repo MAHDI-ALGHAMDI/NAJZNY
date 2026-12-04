@@ -94,7 +94,17 @@ Three levels, so a busy term stays tidy:
 When you add a file in any section you can pick its subject; otherwise it goes to *Unsorted* and you can move it later. Removing a file from the library never deletes the original recording.
 
 ### Settings
-Workflow (separate or automatic, steps to run, jobs at the same time), Appearance (theme, accent color, interface language), Models and storage (models in use, data folder, *Run setup check*).
+From top to bottom:
+
+- **Language model:** *Ollama* or *Another local app*. For a local app, a *Which app* list (LM Studio, llama.cpp server, Jan, Other) fills the *Address* field. **Connect** lists the program's models in the background and fills the *Chat model* and *Embedding model* lists, with *Automatic* first. A status line says connected, not running (with what to do), or that an online address is not allowed. Changing the program resets the model names to *Automatic*.
+- **Transcription (Whisper):** *Automatic / Fast / Balanced / Best*, with one line under it naming the size, its download and its speed and accuracy. *Advanced* opens a list of every size. A note says new sizes download on first use and finished transcripts are kept.
+- **Workflow:** separate or automatic, steps to run, jobs at the same time.
+- **Appearance:** theme, accent color, interface language.
+- **Data folder:** where files are kept, and *Run setup check*.
+
+A change applies to the next job; jobs already running keep their models. The footer shows the Whisper size and chat model in use. In the Library, a transcript shows *Transcribed with medium* and offers *Transcribe again*.
+
+In Arabic, sizes use Arabic units (*1.6 غيغابايت*), so the number and unit read in order inside right-to-left text.
 
 ### First-run setup
 Shown once: checks Python, audio decoding and Ollama, detects RAM/GPU, suggests model sizes, then downloads models with a progress bar and shows where they are stored. Each missing piece has a help link for the user's OS.

@@ -31,10 +31,16 @@ class NeedsTranscript(Exception):
 
 
 def shared_transcriber(settings: Settings) -> Transcriber:
-    """One Whisper model for the whole app: it is loaded once, on first use."""
+    """One Whisper model for the whole app, loaded on first use.
+
+    Choosing another size in Settings loads the new model the next time a
+    transcription starts; the old one is let go to free its memory.
+    """
     global _transcriber
     with _transcriber_lock:
-        if _transcriber is None:
+        current = _transcriber
+        if (current is None or current.settings.models != settings.models
+                or current.settings.data_dir != settings.data_dir):
             _transcriber = Transcriber(settings)
         return _transcriber
 
@@ -88,9 +94,9 @@ def transcribe(settings: Settings, item: Item, language: str | None = None) -> C
 
 def summarize(settings: Settings, item: Item, kind: str = "lecture") -> Callable[[Job], object]:
     def run(job: Job):
-        llm.check_llm(settings)
+        s = llm.check_llm(settings) or settings
         sections, language = sections_for(item)
-        result = Summarizer(llm.build_chat_model(settings), settings.models.llm_model).summarize(
+        result = Summarizer(llm.build_chat_model(s), s.models.llm_model).summarize(
             sections, kind, language, item.path,
             on_progress=job.progress, should_stop=job.should_stop)
         if result is not None:
@@ -101,8 +107,8 @@ def summarize(settings: Settings, item: Item, kind: str = "lecture") -> Callable
 
 def prepare_chat(settings: Settings, item: Item) -> Callable[[Job], object]:
     def run(job: Job):
-        llm.check_llm(settings, embeddings=True)
-        index = chat_index(settings, item)
+        s = llm.check_llm(settings, embeddings=True) or settings
+        index = chat_index(s, item)
         ok = index.build(chunks_for(item), on_progress=job.progress, should_stop=job.should_stop)
         return index if ok else None
     return run
@@ -111,9 +117,9 @@ def prepare_chat(settings: Settings, item: Item) -> Callable[[Job], object]:
 def make_exam(settings: Settings, item: Item, count: int = 10, types: str = "mixed",
               level: str = "medium", kind: str = "lecture") -> Callable[[Job], object]:
     def run(job: Job):
-        llm.check_llm(settings)
+        s = llm.check_llm(settings) or settings
         sections, language = sections_for(item)
-        maker = ExamMaker(llm.build_chat_model(settings, temperature=0.7), settings.models.llm_model)
+        maker = ExamMaker(llm.build_chat_model(s, temperature=0.7), s.models.llm_model)
         exam = maker.make(sections, language, item.path, count=count, types=types, level=level,
                           kind=kind, on_progress=job.progress, should_stop=job.should_stop)
         if exam is not None:

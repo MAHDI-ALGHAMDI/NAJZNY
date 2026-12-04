@@ -17,6 +17,8 @@ dependencies = [
     "langchain-core>=1.0",
     "langchain-text-splitters>=1.0",
     "langchain-ollama>=1.0",
+    # LM Studio, llama.cpp, Jan: OpenAI-compatible servers on this computer
+    "langchain-openai>=1.0",
     "langchain-chroma>=1.0",
     "chromadb>=1.0",
     "pypdf>=4.0",

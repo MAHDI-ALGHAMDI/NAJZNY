@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import prompts
 from .content import Section, label_in
+from .llm import structured
 from .schemas import ExamQuestion, QuestionSet
 from .storage import write_json_atomic
 
@@ -195,7 +196,7 @@ class ExamMaker:
             if on_progress:
                 on_progress(step, len(planned))
             ask = min(quotas[i] + max(1, quotas[i] // 4), MAX_PER_SECTION)  # a few spares
-            chain = prompts.EXAM_PROMPT | self.llm.with_structured_output(QuestionSet)
+            chain = prompts.EXAM_PROMPT | structured(self.llm, QuestionSet)
             result = chain.invoke({
                 "part": i + 1, "parts": len(sections), "kind": kind, "count": ask,
                 "types": prompts.EXAM_TYPES[types], "level": prompts.EXAM_LEVELS[level],

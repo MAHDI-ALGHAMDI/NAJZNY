@@ -8,7 +8,7 @@ from najizni.config import Hardware
 
 def settings(llm="qwen2.5:7b", embed="bge-m3"):
     models = config.ModelChoice("medium", "cpu", "int8", llm, embed)
-    return config.Settings(data_dir=None, ollama_url="http://localhost:11434", models=models)
+    return config.Settings(data_dir=None, llm_url="http://localhost:11434", models=models)
 
 
 def test_python_check():
@@ -57,3 +57,25 @@ def test_missing_model_suggests_pull():
     checks = doctor.check_ollama(settings(llm="qwen2.5:14b"), ["bge-m3:latest"])
     chat = next(c for c in checks if c.name == "Chat model")
     assert not chat.ok and chat.fix == "ollama pull qwen2.5:14b"
+
+
+def app_settings(chat="", embed=""):
+    models = config.ModelChoice("medium", "cpu", "int8", chat, embed)
+    return config.Settings(None, "http://localhost:1234/v1", models, llm_engine="local_app")
+
+
+def test_local_app_checks():
+    [c] = doctor.check_app(app_settings(), None)
+    assert not c.ok and c.name == "LM Studio"
+    checks = doctor.check_app(app_settings(), ["qwen2.5-7b-instruct", "text-embedding-bge-m3"])
+    assert all(c.ok for c in checks)
+    checks = doctor.check_app(app_settings(), ["qwen2.5-7b-instruct"])
+    embed = next(c for c in checks if c.name == "Embedding model")
+    assert not embed.ok and "Load an embedding model" in embed.fix
+
+
+def test_online_address_fails_the_check(monkeypatch):
+    s = config.Settings(None, "https://api.example.com/v1", app_settings().models, "local_app")
+    monkeypatch.setattr(doctor, "app_models", lambda url: 1 / 0)  # must not be called
+    [c] = doctor.check_llm_program(s)
+    assert not c.ok and "not a local address" in c.detail

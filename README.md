@@ -59,7 +59,7 @@ Speed depends on your hardware. An NVIDIA GPU is much faster than a CPU, and on 
 
 ## Installation
 
-You need two things besides Najizni itself: **Python 3.11+** and **Ollama** (runs the language model locally). No separate ffmpeg install is needed: audio and video decoding comes bundled with the Python packages.
+You need two things besides Najizni itself: **Python 3.11+** and a program that runs the language model locally: **Ollama** (used below), or LM Studio, llama.cpp or Jan (see [Choosing models](#choosing-models)). No separate ffmpeg install is needed: audio and video decoding comes bundled with the Python packages.
 
 ### 1. Install Ollama
 
@@ -87,7 +87,7 @@ python scripts/setup.py --pull   # also download the models
 
 This checks Python, audio decoding and Ollama, detects your RAM and GPU, and picks model sizes that fit your machine. With `--pull` it downloads the models. They are several GB, so expect a wait the first time. Anything missing is listed with the command that fixes it on your OS.
 
-To choose models yourself, set `NAJIZNI_WHISPER_MODEL`, `NAJIZNI_LLM_MODEL` or `NAJIZNI_EMBED_MODEL`. `NAJIZNI_HOME` changes where your data is stored.
+To choose models yourself, see [Choosing models](#choosing-models). `NAJIZNI_HOME` changes where your data is stored.
 
 ### 4. Try it from the command line
 
@@ -144,6 +144,48 @@ The app has a section for each tool (Transcribe, Summarize, Chat, Exam), a Libra
 
 On Linux, the file dialog needs `zenity` (`sudo apt install zenity` on Ubuntu and Debian).
 
+## Choosing models
+
+Najizni picks models that fit your computer. You can change them in the app under **Settings › AI models**; the command line uses the same choices.
+
+### Language model
+
+| Program | Address | Notes |
+|---|---|---|
+| **Ollama** (default) | `http://localhost:11434` | Najizni asks for the recommended models by name (`ollama pull qwen2.5:7b`, `ollama pull bge-m3`). |
+| **LM Studio** | `http://localhost:1234/v1` | Start the server in the *Developer* tab and load a chat model and an embedding model. |
+| **llama.cpp server** | `http://localhost:8080/v1` | Start `llama-server` with `--embeddings` if you want Chat. |
+| **Jan** | `http://localhost:1337/v1` | Turn on the local API server. |
+
+Any other program with an OpenAI-compatible server works too: choose *Another local app*, type its address and press **Connect** to list its models. *Automatic* uses the first chat model and the first embedding model the program reports. Chat needs an embedding model (for example `bge-m3` or `nomic-embed-text`); summaries and exams do not.
+
+With programs other than Ollama, set the context length in the program itself to **16,000 tokens or more**, so long sections are not cut.
+
+**Privacy:** only addresses on your computer or your home network are accepted (`localhost`, `192.168.x.x`, `10.x.x.x`, `*.local`). Online services are refused, so your recordings never leave your computers.
+
+### Whisper (transcription)
+
+| Choice | Size | Download | Speed on a laptop CPU | Accuracy |
+|---|---|---|---|---|
+| | `tiny` | 75 MB | fastest | rough |
+| | `base` | 145 MB | very fast | basic |
+| **Fast** | `small` | 480 MB | fast | good |
+| **Automatic** with 16 GB RAM | `medium` | 1.5 GB | medium | very good |
+| **Balanced** | `large-v3-turbo` | 1.6 GB | medium | close to the best |
+| **Best** (Automatic with an NVIDIA GPU) | `large-v3` | 3.1 GB | slow without a GPU | best |
+
+*Advanced* in Settings lists every size. A new size is downloaded the first time it is used. Finished transcripts are kept and the Library shows which size wrote each one; use **Transcribe again** to redo one with the current size. Only multilingual sizes are offered: the English-only (`.en`) and distil models cannot write Arabic.
+
+### From the command line
+
+```bash
+najizni models                                   # program, models in use, installed models
+najizni transcribe lecture.mp4 --whisper fast    # this run only: fast, balanced, best or a size
+najizni summarize lecture.mp4 --model qwen2.5:14b
+```
+
+Environment variables override both, for scripts: `NAJIZNI_LLM_ENGINE` (`ollama` or `local_app`), `NAJIZNI_LLM_URL`, `NAJIZNI_LLM_MODEL`, `NAJIZNI_EMBED_MODEL`, `NAJIZNI_WHISPER_MODEL`.
+
 ## How it works
 
 ```
@@ -162,11 +204,11 @@ On Linux, the file dialog needs `zenity` (`sudo apt install zenity` on Ubuntu an
       └──► Exam chain ──► validated questions + answers
                  ▲
                  │
-      Local LLM (Ollama), orchestrated with LangChain
+      Local LLM (Ollama, LM Studio, llama.cpp...), orchestrated with LangChain
 ```
 
 - **Speech to text:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper), with models from Hugging Face.
-- **Language model:** a quantized open model served by [Ollama](https://ollama.com).
+- **Language model:** a quantized open model served by [Ollama](https://ollama.com), or by another local program with an OpenAI-compatible server (LM Studio, llama.cpp, Jan).
 - **Orchestration:** [LangChain](https://www.langchain.com/) chains for summaries, retrieval, and exams.
 - **Retrieval:** multilingual embeddings plus a local [Chroma](https://www.trychroma.com/) store, so Arabic and English both work.
 - **Interface:** a native desktop app built with [Flet](https://flet.dev). See [`docs/ui-design.md`](docs/ui-design.md).
@@ -190,7 +232,8 @@ najzny/
 - [x] **v0.3**: chat over a recording or document (RAG)
 - [x] **v0.4**: exam maker
 - [x] **v0.5**: desktop UI (Arabic + English), library by subject, background jobs
-- [ ] **v0.6**: test with real models on macOS, Linux and Windows; installers
+- [x] **v0.6**: choose the language model (Ollama or another local app) and the Whisper size in Settings
+- [ ] **v0.7**: test with real models on macOS, Linux and Windows; installers
 - [ ] **v1.0**: first stable release
 - [ ] **v2**: AI agent in the chat tab (search, summarize a section, or quiz on a topic), scanned-PDF OCR, meeting speaker labels
 

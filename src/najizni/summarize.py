@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from . import prompts
 from .content import MAX_SECTION_CHARS, Section, label_in
+from .llm import structured
 from .schemas import LectureSummary, MeetingSummary
 from .storage import write_json_atomic
 
@@ -150,7 +151,7 @@ class Summarizer:
                 for group in _groups(partials, MAX_SECTION_CHARS)
             ]
             text = _join(partials)
-        chain = prompts.FINAL_PROMPT | self.llm.with_structured_output(KINDS[kind])
+        chain = prompts.FINAL_PROMPT | structured(self.llm, KINDS[kind])
         return chain.invoke({"kind": kind, "language": lang, "text": text})
 
     def _job_key(self, sections: list[Section], kind: str, language: str) -> str:

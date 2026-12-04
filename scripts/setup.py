@@ -41,15 +41,21 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  System: {hw.os_name} {hw.machine}, {hw.ram_gb} GB RAM, {gpu}")
     print(f"  Data folder: {settings.data_dir}")
     print(f"  Whisper: {m.whisper_model} on {m.whisper_device} ({m.whisper_compute_type})")
-    print(f"  Chat model: {m.llm_model}   Embedding model: {m.embed_model}\n")
+    print(f"  Model program: {settings.engine_name} at {settings.llm_url}")
+    print(f"  Chat model: {m.llm_model or 'first loaded'}   "
+          f"Embedding model: {m.embed_model or 'first loaded'}\n")
 
     checks = doctor.run_checks(settings, hw)
     _print_checks(checks)
 
     if args.pull:
         print("\nDownloading models (several GB, this can take a while)...")
-        installed = doctor.ollama_models(settings.ollama_url)
-        if installed is None:
+        is_ollama = settings.llm_engine == "ollama"
+        installed = doctor.ollama_models(settings.llm_url) if is_ollama else None
+        if not is_ollama:
+            print(f"  Load a chat model and an embedding model in {settings.engine_name}; "
+                  "it downloads its own models.")
+        elif installed is None:
             print("  Ollama is not running, so its models cannot be downloaded yet.")
         else:
             for model in (m.llm_model, m.embed_model):

@@ -8,6 +8,11 @@
     najizni library History             # the files in one subject
     najizni subject add|rename|delete ...
     najizni move lecture.mp4 Physics
+    najizni models                      # the model program, its models, the Whisper size
+
+Model choices made in the app's Settings apply here too. For one run:
+    najizni transcribe lecture.mp4 --whisper fast     # fast, balanced, best or a size
+    najizni summarize lecture.mp4 --model llama3.1:8b
 
 Every file goes into the library, under a subject (Unsorted if none is
 given). Running a command again on the same file reuses saved results and
@@ -20,6 +25,7 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from . import config, media
@@ -90,7 +96,7 @@ def cmd_summarize(args, settings) -> int:
     from .summarize import Summarizer
 
     try:
-        check_llm(settings)
+        settings = check_llm(settings) or settings
     except LLMUnavailable as exc:
         print(exc)
         return 1
@@ -122,7 +128,7 @@ def cmd_chat(args, settings) -> int:
     from .llm import LLMUnavailable, build_chat_model, build_embeddings, check_llm
 
     try:
-        check_llm(settings, embeddings=True)
+        settings = check_llm(settings, embeddings=True) or settings
     except LLMUnavailable as exc:
         print(exc)
         return 1
@@ -197,7 +203,7 @@ def cmd_exam(args, settings) -> int:
     from .llm import LLMUnavailable, build_chat_model, check_llm
 
     try:
-        check_llm(settings)
+        settings = check_llm(settings) or settings
     except LLMUnavailable as exc:
         print(exc)
         return 1
@@ -280,6 +286,44 @@ def cmd_move(args, settings) -> int:
     return 0
 
 
+def cmd_models(args, settings) -> int:
+    from . import llm
+
+    m = settings.models
+    print(f"Program: {settings.engine_name} at {settings.llm_url}")
+    print(f"Chat model: {m.llm_model or '(first loaded model)'}")
+    print(f"Embedding model: {m.embed_model or '(first loaded embedding model)'}")
+    size = m.whisper_model
+    download = config.WHISPER_SIZES.get(size, ("?",))[0]
+    print(f"Whisper: {size} on {m.whisper_device} ({download} download)")
+    if not config.is_local_url(settings.llm_url):
+        print("\nThis address is not on this computer or your home network, so it is not used.")
+        return 1
+    found = llm.list_models(settings)
+    if found is None:
+        print(f"\n{settings.engine_name} is not running, so its models cannot be listed.")
+        return 1
+    print(f"\nInstalled in {settings.engine_name}:")
+    for name in found:
+        kind = "embedding" if llm.is_embedding_model(name) else "chat"
+        print(f"  {name}  ({kind})")
+    if not found:
+        print("  (none)")
+    print("\nWhisper sizes: " + ", ".join(config.WHISPER_SIZES)
+          + "  (presets: " + ", ".join(f"{k}={v}" for k, v in config.WHISPER_PRESETS.items()) + ")")
+    return 0
+
+
+def _with_overrides(settings: config.Settings, args) -> config.Settings:
+    """Apply --whisper and --model for this run only."""
+    models = settings.models
+    if getattr(args, "whisper", None):
+        models = replace(models, whisper_model=config.whisper_size(args.whisper, models.whisper_model))
+    if getattr(args, "model", None):
+        models = replace(models, llm_model=args.model)
+    return replace(settings, models=models)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="najizni", description="Najizni command line")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -321,6 +365,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-quiz", action="store_true", help="only save the exam, do not ask it")
     p.set_defaults(func=cmd_exam, needs_file=True)
 
+    for name in ("transcribe", "summarize", "chat", "exam"):
+        p = sub.choices[name]
+        p.add_argument("--whisper", choices=config.WHISPER_CHOICES[1:], metavar="SIZE",
+                       help="Whisper size for this run: fast, balanced, best, or "
+                            + ", ".join(config.WHISPER_SIZES))
+        if name != "transcribe":
+            p.add_argument("--model", help="chat model for this run, e.g. qwen2.5:14b")
+
+    p = sub.add_parser("models", help="show the model program, its models and the Whisper size")
+    p.set_defaults(func=cmd_models, needs_file=False)
+
     p = sub.add_parser("library", help="list subjects, or the files in one subject")
     p.add_argument("subject", nargs="?")
     p.set_defaults(func=cmd_library, needs_file=False)
@@ -346,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Unsupported file type for {args.command}: {args.file.suffix}")
             return 1
 
-    settings = config.load_settings()
+    settings = _with_overrides(config.load_settings(), args)
     try:
         return args.func(args, settings)
     except (media.MediaError, DocumentError, LibraryError) as exc:

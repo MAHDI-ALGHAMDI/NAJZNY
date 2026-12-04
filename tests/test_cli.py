@@ -183,3 +183,37 @@ def test_exam_short_answers_are_self_checked(home, tmp_path, monkeypatch, capsys
     assert cli.main(["exam", str(notes), "--count", "1", "--type", "short"]) == 0
     out = capsys.readouterr().out
     assert "Model answer: A model answer." in out and "Score: 1 / 1" in out
+
+
+def test_models_command(home, monkeypatch, capsys):
+    monkeypatch.setattr(llm, "list_models", lambda s: ["qwen2.5:7b", "bge-m3:latest"])
+    assert cli.main(["models"]) == 0
+    out = capsys.readouterr().out
+    assert "Program: Ollama" in out and "bge-m3:latest  (embedding)" in out
+    monkeypatch.setattr(llm, "list_models", lambda s: None)
+    assert cli.main(["models"]) == 1
+
+
+def test_one_run_model_choices(home, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(llm, "check_llm", lambda s: seen.append(s) or s)
+    monkeypatch.setattr(llm, "build_chat_model", lambda s: FakeLLM())
+    notes = tmp_path / "notes.txt"
+    notes.write_text("Entropy measures disorder. " * 20, encoding="utf-8")
+    assert cli.main(["summarize", str(notes), "--model", "llama3.1:8b", "--whisper", "fast"]) == 0
+    assert seen[0].models.llm_model == "llama3.1:8b"
+    assert seen[0].models.whisper_model == "small"
+
+
+def test_settings_from_the_app_apply(home, tmp_path, monkeypatch):
+    from najizni.prefs import Prefs, save_prefs
+
+    save_prefs(Prefs(whisper="best", llm_model="qwen2.5:14b"), home)
+    seen = []
+    monkeypatch.setattr(llm, "check_llm", lambda s: seen.append(s) or s)
+    monkeypatch.setattr(llm, "build_chat_model", lambda s: FakeLLM())
+    notes = tmp_path / "notes.txt"
+    notes.write_text("Entropy measures disorder. " * 20, encoding="utf-8")
+    assert cli.main(["summarize", str(notes)]) == 0
+    assert seen[0].models.llm_model == "qwen2.5:14b"
+    assert seen[0].models.whisper_model == "large-v3"

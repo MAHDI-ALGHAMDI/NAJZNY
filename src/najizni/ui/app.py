@@ -14,11 +14,12 @@ from __future__ import annotations
 import argparse
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import flet as ft
 
-from .. import config, doctor, media, tasks
+from .. import config, doctor, llm, media, tasks
 from ..jobs import Job, JobManager
 from ..library import Library, LibraryError
 from ..prefs import load_prefs, save_prefs
@@ -59,6 +60,15 @@ class NajizniApp:
         self._dirty = False
         self._job_states: tuple = ()
         self.chat_input = ft.TextField(expand=True, multiline=False, border_radius=10)
+        # Settings › AI models
+        self._hardware: config.Hardware | None = None
+        self.model_list: list[str] | None = None  # None until Connect is pressed
+        self.model_status: tuple[str, dict] = ("", {})  # (i18n key, values)
+        self.custom_url = False
+        self.show_advanced = False
+        self.url_input = ft.TextField(value=self.settings.llm_url, dense=True, expand=True,
+                                      border_radius=10, on_submit=self._url_entered,
+                                      on_blur=self._url_entered)
         self.picker = ft.FilePicker()
         self.sidebar_slot = ft.Container()
         self.main_slot = ft.Container(expand=True)
@@ -106,7 +116,7 @@ class NajizniApp:
         footer = ft.Container(
             ft.Row([ft.Row([ft.Icon(ft.Icons.LOCK_OUTLINE, size=16, color=self.p.muted),
                             ft.Text(self.t("local_badge"), size=13, color=self.p.muted)], spacing=8),
-                    ft.Text(f"Whisper {m.whisper_model} · {m.llm_model}", size=13, color=self.p.muted)],
+                    ft.Text(f"Whisper {m.whisper_model} · {m.llm_model or self.t('first_loaded')}", size=13, color=self.p.muted)],
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
             padding=ft.Padding.symmetric(horizontal=40, vertical=12),
             border=ft.Border.only(top=ft.BorderSide(1, self.p.border)))
@@ -208,6 +218,78 @@ class NajizniApp:
         save_prefs(self.prefs, self.settings.data_dir)
         if name == "parallel_jobs":
             self.jobs.set_max_parallel(value)
+        self.render()
+
+    # ----- models -----
+
+    def hardware(self) -> config.Hardware:
+        if self._hardware is None:
+            self._hardware = config.detect_hardware()
+        return self._hardware
+
+    def _reload_settings(self) -> None:
+        """Apply the model choices. Jobs already running keep the models they started with."""
+        new = config.load_settings(self.hardware(), prefs=self.prefs)
+        self.settings = replace(new, data_dir=self.settings.data_dir)
+        self.url_input.value = self.settings.llm_url
+        self._chats.clear()  # the next question opens a chat with the new model
+
+    def set_model_pref(self, name: str, value: str) -> None:
+        if name == "llm_url":
+            value = value.strip().rstrip("/")
+            if value == self.settings.llm_url:
+                return
+            if value and not config.is_local_url(value):
+                self.model_status = ("not_local", {})
+                self.render()
+                return
+        setattr(self.prefs, name, value)
+        if name in ("llm_engine", "llm_url"):
+            # Model names belong to one program: start again with automatic ones.
+            self.prefs.llm_model = self.prefs.embed_model = ""
+            if name == "llm_engine":
+                self.prefs.llm_url = ""
+                self.custom_url = False
+            self.model_list = None
+            self.model_status = ("", {})
+        save_prefs(self.prefs, self.settings.data_dir)
+        self._reload_settings()
+        self.render()
+
+    def _url_entered(self, e) -> None:
+        self.set_model_pref("llm_url", self.url_input.value or "")
+
+    def choose_app(self, key: str) -> None:
+        if key == "custom":
+            self.custom_url = True
+            self.render()
+            return
+        self.custom_url = False
+        self.set_model_pref("llm_url", config.LOCAL_APPS[key][1])
+
+    def connect_models(self) -> None:
+        """List the program's models in the background, then fill the dropdowns."""
+        self.model_status = ("connecting", {})
+        self.render()
+        settings = self.settings
+
+        def work():
+            found = llm.list_models(settings)
+            if self.settings is not settings:
+                return  # the choice changed while connecting
+            self.model_list = found
+            if found is None:
+                self.model_status = ("not_running", {"name": settings.engine_name,
+                                                     "url": settings.llm_url})
+            else:
+                self.model_status = ("connected", {"name": settings.engine_name,
+                                                   "count": len(found)})
+            self.render()
+
+        self.page.run_thread(work)
+
+    def toggle_advanced(self) -> None:
+        self.show_advanced = not self.show_advanced
         self.render()
 
     def toggle_step(self, step: str, on: bool) -> None:
@@ -452,7 +534,8 @@ def _demo_results(item) -> None:
             [760.0, 768.0, "من أسبابها الأزمة المالية وغياب العدالة في الضرائب."]]
     write_json_atomic(item.path / "transcript.json", {
         "source": item.title, "language": "ar", "duration": 3600.0,
-        "segments": [{"start": a, "end": b, "text": c} for a, b, c in segs]})
+        "segments": [{"start": a, "end": b, "text": c} for a, b, c in segs],
+        "model": "medium"})
     summary = SummaryResult("lecture", "ar", {
         "summary": "تشرح المحاضرة أسباب الثورة الفرنسية ومراحلها ونتائجها على أوروبا.",
         "key_points": ["بدأت الثورة عام 1789 في باريس.",

@@ -28,3 +28,22 @@ def test_bad_values_fall_back(tmp_path):
     assert p.parallel_jobs == 3 and p.auto_steps == ["transcribe", "summarize", "chat"]
     (tmp_path / "prefs.json").write_text("{not json", encoding="utf-8")
     assert load_prefs(tmp_path).accent == "green"
+
+
+def test_model_choices_are_saved_and_cleaned(tmp_path):
+    p = load_prefs(tmp_path)
+    assert (p.llm_engine, p.llm_url, p.llm_model, p.whisper) == ("ollama", "", "", "auto")
+    save_prefs(Prefs(llm_engine="local_app", llm_url="http://192.168.1.20:1234/v1",
+                     llm_model=" qwen2.5-7b-instruct ", whisper="large-v3-turbo"), tmp_path)
+    p = load_prefs(tmp_path)
+    assert (p.llm_engine, p.llm_url, p.llm_model, p.whisper) == (
+        "local_app", "http://192.168.1.20:1234/v1", "qwen2.5-7b-instruct", "large-v3-turbo")
+
+
+def test_bad_model_choices_fall_back(tmp_path):
+    (tmp_path / "prefs.json").write_text(json.dumps({
+        "llm_engine": "cloud", "whisper": "medium.en", "llm_model": 7,
+        "llm_url": "https://api.openai.com/v1"}), encoding="utf-8")
+    p = load_prefs(tmp_path)
+    assert (p.llm_engine, p.whisper, p.llm_model) == ("ollama", "auto", "")
+    assert p.llm_url == ""  # online addresses are never kept

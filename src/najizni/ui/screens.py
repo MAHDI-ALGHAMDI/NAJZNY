@@ -6,7 +6,7 @@ import json
 
 import flet as ft
 
-from .. import tasks
+from .. import config, llm, tasks
 from ..content import label_in
 from ..exam import load_exam
 from ..jobs import RUNNING, WAITING
@@ -330,6 +330,14 @@ def _item_detail(app, item) -> ft.Control:
         rows.append(ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE if ok else ft.Icons.CANCEL, size=18,
                                     color=p.accent if ok else p.border),
                             ft.Text(t(step), expand=True, color=p.text), btn]))
+        if ok and step == "transcript":
+            saved = tasks.saved_transcript(item)
+            used = saved.model if saved and saved.model else "—"
+            rows.append(ft.Row([
+                muted(p, t("transcribed_with", model=used), 12),
+                ft.TextButton(t("transcribe_again"), icon=ft.Icons.REFRESH,
+                              on_click=lambda e: app.start("transcribe", item)),
+            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
     move = dropdown(p, t("move_to"), item.subject,
                     [(s, subject_name(app, s)) for s in app.library.subjects()],
                     lambda e: app.move_item(item, e.control.value), width=260)
@@ -381,7 +389,6 @@ def settings(app) -> ft.Control:
         segmented(p, [("en", "English"), ("ar", "العربية")], pr.language,
                   lambda e: app.set_pref("language", e.control.selected[0])),
     )
-    m = app.settings.models
     checks = ft.Column([
         ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE if c.ok else ft.Icons.CANCEL, size=18,
                         color=p.accent if c.ok else p.danger),
@@ -389,15 +396,108 @@ def settings(app) -> ft.Control:
                         color=p.text, size=14, expand=True, selectable=True)])
         for c in app.checks
     ], spacing=6)
-    models = card(
-        p, title(p, t("models")),
-        ft.Text(f"Whisper {m.whisper_model} ({m.whisper_device}) · {m.llm_model} · {m.embed_model}",
-                color=p.text, selectable=True),
-        muted(p, f"{t('data_folder')}: {app.settings.data_dir}"),
+    storage = card(
+        p, title(p, t("data_folder")),
+        ft.Text(str(app.settings.data_dir), color=p.text, selectable=True),
         ft.Row([secondary(p, t("setup_check"), ft.Icons.REFRESH, lambda e: app.run_setup_check())]),
         checks,
     )
-    return _page(header(p, t("settings"), t("settings_sub")), workflow, appearance, models)
+    return _page(header(p, t("settings"), t("settings_sub")), _language_model_card(app),
+                 _whisper_card(app), workflow, appearance, storage)
+
+
+AUTO = "__auto__"  # dropdown key for "automatic" (an empty key is not allowed)
+
+
+def _language_model_card(app) -> ft.Control:
+    p, t, pr, st = app.p, app.t, app.prefs, app.settings
+    local = pr.llm_engine == "local_app"
+    rows: list[ft.Control] = [
+        title(p, t("language_model")),
+        segmented(p, [("ollama", t("engine_ollama")), ("local_app", t("engine_local_app"))],
+                  pr.llm_engine, lambda e: app.set_model_pref("llm_engine", e.control.selected[0])),
+        muted(p, t("engine_note")),
+    ]
+    if local:
+        preset = next((k for k, (_, url) in config.LOCAL_APPS.items() if url == st.llm_url), "custom")
+        preset = "custom" if app.custom_url else preset
+        rows.append(dropdown(p, t("which_app"), preset,
+                             [*((k, name) for k, (name, _) in config.LOCAL_APPS.items()),
+                              ("custom", t("custom_app"))],
+                             lambda e: app.choose_app(e.control.value), width=280))
+    app.url_input.label = t("address")
+    rows.append(ft.Row([app.url_input,
+                        primary(p, t("connect"), ft.Icons.LINK, lambda e: app.connect_models())],
+                       spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+
+    key, values = app.model_status
+    if key:
+        bad = key in ("not_running", "not_local")
+        rows.append(ft.Text(t(key, **values), size=14, selectable=True,
+                            color=p.danger if bad else p.accent if key == "connected" else p.muted))
+
+    rec = config.recommend_models(app.hardware())
+    auto_llm = rec.llm_model if not local else t("first_loaded")
+    auto_embed = rec.embed_model if not local else t("first_loaded")
+    found = app.model_list or []
+    chat = [n for n in found if not llm.is_embedding_model(n)]
+    embed = [n for n in found if llm.is_embedding_model(n)]
+    for label, pref, auto, names in (("chat_model", "llm_model", auto_llm, chat),
+                                     ("embed_model", "embed_model", auto_embed, embed)):
+        current = getattr(pr, pref)
+        options = [(AUTO, t("automatic_model", name=auto))]
+        options += [(n, n) for n in dict.fromkeys([*names, *([current] if current else [])])]
+        rows.append(dropdown(
+            p, t(label), current or AUTO, options,
+            lambda e, n=pref: app.set_model_pref(n, "" if e.control.value == AUTO else e.control.value),
+            width=360))
+    m = st.models
+    rows.append(muted(p, t("model_note", llm=m.llm_model or t("first_loaded"),
+                           embed=m.embed_model or t("first_loaded"))))
+    return card(p, *rows)
+
+
+def _download(t, text: str) -> str:
+    """"1.6 GB" with the unit in the interface language, so Arabic reads in order."""
+    number, _, unit = text.partition(" ")
+    return f"{number} {t(f'unit_{unit}')}" if unit else text
+
+
+def _whisper_card(app) -> ft.Control:
+    p, t, pr = app.p, app.t, app.prefs
+    size = app.settings.models.whisper_model
+    download = _download(t, config.WHISPER_SIZES.get(size, ("?", "", ""))[0])
+    simple = ["auto", *config.WHISPER_PRESETS]
+    choice = ft.SegmentedButton(
+        segments=[ft.Segment(value=k, label=ft.Text(t("automatic") if k == "auto" else t(f"w_{k}")))
+                  for k in simple],
+        selected=[pr.whisper] if pr.whisper in simple else [],
+        allow_empty_selection=True, show_selected_icon=False,
+        on_change=lambda e: e.control.selected and app.set_model_pref("whisper", e.control.selected[0]),
+        style=ft.ButtonStyle(
+            bgcolor={ft.ControlState.SELECTED: p.soft},
+            color={ft.ControlState.SELECTED: p.accent, ft.ControlState.DEFAULT: p.text},
+            side=ft.BorderSide(1, p.border),
+        ),
+    )
+    rows: list[ft.Control] = [
+        title(p, t("whisper_title")), choice,
+        ft.Text(t("whisper_uses", size=size, download=download, note=t(f"wnote_{size}")),
+                size=14, color=p.text),
+        ft.TextButton(t("advanced"), on_click=lambda e: app.toggle_advanced(),
+                      icon=ft.Icons.EXPAND_LESS if app.show_advanced else ft.Icons.EXPAND_MORE),
+    ]
+    if app.show_advanced:
+        rows.append(dropdown(
+            p, t("whisper_size"), pr.whisper if pr.whisper in config.WHISPER_SIZES else AUTO,
+            [(AUTO, t("same_as_above", size=size) if pr.whisper not in config.WHISPER_SIZES
+              else t("automatic")),
+             *((k, f"{k} · {_download(t, dl)} · {t(f'wnote_{k}')}")
+               for k, (dl, _, _) in config.WHISPER_SIZES.items())],
+            lambda e: app.set_model_pref("whisper", "auto" if e.control.value == AUTO else e.control.value),
+            width=460))
+    rows.append(muted(p, t("whisper_note")))
+    return card(p, *rows)
 
 
 def read_transcript_text(item) -> str:

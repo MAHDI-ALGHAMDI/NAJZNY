@@ -1,4 +1,4 @@
-"""Environment checks: Python, audio decoding, Ollama and the models Najizni needs.
+"""Environment checks: Python, audio decoding, the model program and its models.
 
 Used by `scripts/setup.py` now, and by the app's first-run screen later.
 """
@@ -14,7 +14,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import MIN_RAM_GB, Hardware, Settings, has_ram
+from .config import MIN_RAM_GB, Hardware, Settings, has_ram, is_local_url
 
 MIN_PYTHON = (3, 11)
 
@@ -75,6 +75,17 @@ def ollama_models(url: str, timeout: float = 3.0) -> list[str] | None:
     return [m.get("name", "") for m in data.get("models", [])]
 
 
+def app_models(url: str, timeout: float = 3.0) -> list[str] | None:
+    """Models offered by an OpenAI-compatible program (LM Studio, llama.cpp, Jan),
+    or None if it is not running."""
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/models", timeout=timeout) as resp:
+            data = json.load(resp)
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    return [m.get("id", "") for m in data.get("data", []) if isinstance(m, dict)]
+
+
 def has_model(installed: list[str], wanted: str) -> bool:
     # Ollama reports "bge-m3:latest" for a model pulled as "bge-m3".
     names = set(installed)
@@ -98,12 +109,43 @@ def check_ollama(settings: Settings, installed: list[str] | None) -> list[Check]
     return checks
 
 
+def check_app(settings: Settings, installed: list[str] | None) -> list[Check]:
+    """LM Studio, llama.cpp, Jan or another OpenAI-compatible program."""
+    from .llm import is_embedding_model, resolve
+
+    name = settings.engine_name
+    if installed is None:
+        return [Check(name, False, f"not reachable at {settings.llm_url}",
+                      fix="Open it and start its local server.")]
+    checks = [Check(name, True, f"running at {settings.llm_url}")]
+    m = resolve(settings, installed).models
+    for label, model, hint in (("Chat model", m.llm_model, "a chat model, e.g. Qwen2.5 7B"),
+                               ("Embedding model", m.embed_model, "an embedding model, e.g. bge-m3")):
+        if model and model in installed:
+            checks.append(Check(label, True, model))
+        else:
+            checks.append(Check(label, False, f"{model or 'none'} not loaded",
+                                fix=f"Load {hint} in {name}."))
+    if not any(is_embedding_model(n) for n in installed):
+        checks[-1].detail += " (needed for Chat)"
+    return checks
+
+
+def check_llm_program(settings: Settings) -> list[Check]:
+    if not is_local_url(settings.llm_url):
+        return [Check("Model program", False, f"{settings.llm_url} is not a local address",
+                      fix="Use a program on this computer or your home network.")]
+    if settings.llm_engine == "ollama":
+        return check_ollama(settings, ollama_models(settings.llm_url))
+    return check_app(settings, app_models(settings.llm_url))
+
+
 def run_checks(settings: Settings, hw: Hardware) -> list[Check]:
     return [
         check_python(),
         check_ram(hw),
         check_audio_decoder(),
-        *check_ollama(settings, ollama_models(settings.ollama_url)),
+        *check_llm_program(settings),
     ]
 
 
