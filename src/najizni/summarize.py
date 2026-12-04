@@ -20,7 +20,7 @@ from langchain_core.output_parsers import StrOutputParser
 from pydantic import BaseModel
 
 from . import prompts
-from .content import MAX_SECTION_CHARS, Section
+from .content import MAX_SECTION_CHARS, Section, label_in
 from .schemas import LectureSummary, MeetingSummary
 from .storage import write_json_atomic
 
@@ -65,7 +65,7 @@ class SummaryResult:
         if len(self.sections) > 1:
             out += ["", f"## {h['sections']}"]
             for s in self.sections:
-                out += ["", f"### {s.label}", "", s.text]
+                out += ["", f"### {label_in(s.label, self.language)}", "", s.text]
         return "\n".join(out) + "\n"
 
 

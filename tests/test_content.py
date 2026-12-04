@@ -54,3 +54,13 @@ def test_detect_language():
     assert detect_language("Machine learning changes how we study") == "en"
     assert detect_language("محاضرة عن Machine Learning والذكاء الاصطناعي في التعليم") == "ar"
     assert detect_language("12345") == "en"
+
+
+def test_labels_for_arabic_readers():
+    from najizni.content import label_in
+
+    assert label_in("0:00 – 25:00", "en") == "0:00 – 25:00"
+    assert label_in("0:00 – 25:00", "ar") == "0:00 إلى 25:00"
+    assert label_in("pp. 3–5", "ar") == "ص 3 إلى 5"
+    assert label_in("p. 3", "ar") == "ص 3"
+    assert label_in("part 2", "ar") == "جزء 2"

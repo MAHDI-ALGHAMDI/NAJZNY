@@ -7,6 +7,7 @@ context. Summaries, and later chat and exams, work section by section.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .documents import Document
@@ -103,3 +104,15 @@ def detect_language(text: str) -> str:
         return "en"
     arabic = sum(1 for c in letters if "؀" <= c <= "ۿ" or "ݐ" <= c <= "ݿ")
     return "ar" if arabic / len(letters) > 0.5 else "en"
+
+
+
+def label_in(label: str, language: str) -> str:
+    """A section's place, written for the reader: "0:00 – 25:00" stays as is in
+    English and becomes "0:00 إلى 25:00" in Arabic. With an Arabic word between
+    the numbers, the range also reads in the right order in a right-to-left line."""
+    if language != "ar":
+        return label
+    label = re.sub(r"^pp?\. ", "ص ", label)
+    label = re.sub(r"^part ", "جزء ", label)
+    return re.sub(r"\s*–\s*", " إلى ", label)

@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import prompts
-from .content import Section
+from .content import Section, label_in
 from .schemas import ExamQuestion, QuestionSet
 from .storage import write_json_atomic
 
@@ -88,7 +88,7 @@ class Exam:
             out += [f"## {h['answers']}", ""]
             for n, q in enumerate(self.questions, 1):
                 right = (f"{letters[q.correct]}) {q.answer}" if q.type == "mcq" else q.answer)
-                out.append(f"{n}. **{right}** — {q.explanation} [{q.cite}]")
+                out.append(f"{n}. **{right}** — {q.explanation} [{label_in(q.cite, self.language)}]")
         return "\n".join(out) + "\n"
 
 

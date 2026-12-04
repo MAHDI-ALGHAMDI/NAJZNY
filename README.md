@@ -4,7 +4,13 @@
 
 Najizni is a free, open-source desktop app for students and professionals. Drop in a recording, and it transcribes the speech, writes a summary, lets you ask questions about the content, and builds an exam so you can test yourself. Your recordings never leave your device.
 
-> **Status: early development.** The architecture and interface are being designed. The install steps below describe the target setup and will work once the first release is published. See the [roadmap](#roadmap).
+> **Status: early development.** Everything below works from source, but it has not yet been tested end to end with real models on every system, and there are no installers yet. See the [roadmap](#roadmap).
+
+| Transcribe, with jobs running in the background | Library, sorted by subject |
+|---|---|
+| ![Transcribe screen](docs/screenshots/transcribe.png) | ![Library screen](docs/screenshots/library.png) |
+| **Arabic summary** (right-to-left) | **Chat with sources** (dark theme) |
+| ![Arabic summary](docs/screenshots/arabic-summary.png) | ![Arabic chat in dark theme](docs/screenshots/arabic-chat-dark.png) |
 
 ---
 
@@ -127,9 +133,16 @@ Files without a subject go to *Unsorted*. Removing a file from the library never
 
 Results (transcript as .txt/.srt, summary as Markdown) are saved in your Najizni data folder, shown by the setup check. Press Ctrl+C at any time: running the same command again continues where it stopped.
 
-### 5. Desktop app *(in progress)*
+### 5. Open the desktop app
 
-Detailed per-OS guides will live in [`docs/`](docs/).
+```bash
+najizni-app            # the app
+najizni-app --demo     # sample files and running jobs, to look around without models
+```
+
+The app has a section for each tool (Transcribe, Summarize, Chat, Exam), a Library sorted by subject, and Settings. Long jobs run in the background, so you can transcribe one file while you chat with another. The interface is in English and Arabic: Arabic switches the whole layout to right-to-left.
+
+On Linux, the file dialog needs `zenity` (`sudo apt install zenity` on Ubuntu and Debian).
 
 ## How it works
 
@@ -172,11 +185,12 @@ najzny/
 
 ## Roadmap
 
-- [ ] **v0.1**: project scaffold, setup check, transcription with resume, text/PDF/Word input
-- [ ] **v0.2**: section and full summaries (lecture style first)
-- [ ] **v0.3**: chat over a recording or document (RAG)
-- [ ] **v0.4**: exam maker
-- [ ] **v0.5**: desktop UI (Arabic + English), library, installers for macOS, Linux and Windows
+- [x] **v0.1**: project scaffold, setup check, transcription with resume, text/PDF/Word input
+- [x] **v0.2**: section and full summaries (lecture style first)
+- [x] **v0.3**: chat over a recording or document (RAG)
+- [x] **v0.4**: exam maker
+- [x] **v0.5**: desktop UI (Arabic + English), library by subject, background jobs
+- [ ] **v0.6**: test with real models on macOS, Linux and Windows; installers
 - [ ] **v1.0**: first stable release
 - [ ] **v2**: AI agent in the chat tab (search, summarize a section, or quiz on a topic), scanned-PDF OCR, meeting speaker labels
 

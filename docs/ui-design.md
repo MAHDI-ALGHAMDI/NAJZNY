@@ -1,6 +1,6 @@
 # Najizni interface design
 
-A native desktop app built with Flet. Goal: simple enough for anyone, polished enough to feel like a real product. Nothing here is implemented yet.
+A native desktop app built with Flet. Goal: simple enough for anyone, polished enough to feel like a real product. Implemented in `src/najizni/ui/` (v1); run `najizni-app --demo` to see it with sample data.
 
 ## Decisions
 

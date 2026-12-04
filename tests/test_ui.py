@@ -1,0 +1,176 @@
+"""The interface without a window: a stand-in page records what the app draws."""
+
+import time
+
+import pytest
+
+flet = pytest.importorskip("flet")
+
+from najizni import tasks
+from najizni.ui import app as ui_app
+from najizni.ui import screens
+from najizni.ui.i18n import STRINGS, Text
+from najizni.ui.theme import ACCENTS, palette
+
+
+class FakePage:
+    def __init__(self):
+        self.controls = []
+        self.updates = 0
+        self.dialogs = []
+        self.platform_brightness = None
+
+    def add(self, *controls):
+        self.controls.extend(controls)
+
+    def update(self, *controls):
+        self.updates += 1
+
+    def show_dialog(self, dialog):
+        self.dialogs.append(dialog)
+
+    def pop_dialog(self):
+        return self.dialogs.pop() if self.dialogs else None
+
+    def run_thread(self, fn, *args):
+        fn(*args)
+
+    def run_task(self, fn, *args):
+        pass
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("NAJIZNI_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(ui_app.NajizniApp, "_refresher", lambda self: None)
+    return ui_app.NajizniApp(FakePage())
+
+
+def contrast(a: str, b: str) -> float:
+    def lum(h):
+        rgb = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_every_text_exists_in_both_languages():
+    assert set(STRINGS["en"]) == set(STRINGS["ar"])
+    t = Text("ar")
+    assert t.rtl and t("jobs_count", running=1, waiting=2) == "1 قيد العمل · 2 بالانتظار"
+    assert Text("fr").language == "en"
+
+
+@pytest.mark.parametrize("accent", list(ACCENTS))
+@pytest.mark.parametrize("dark", [False, True])
+def test_colors_are_readable(accent, dark):
+    p = palette(accent, dark)
+    assert contrast(p.accent, p.surface) >= 4.5  # accent text on cards
+    assert contrast(p.on_accent, p.accent) >= 4.5  # text on the main button
+    assert contrast(p.muted, p.bg) >= 4.5
+    assert contrast(p.text, p.bg) >= 7
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_every_screen_draws(app, language, theme, tmp_path):
+    ui_app._demo(app, tmp_path / "demo")
+    app.set_pref("language", language)
+    app.set_pref("theme", theme)
+    assert app.page.rtl == (language == "ar")
+    for view in ("transcribe", "summarize", "chat", "exam", "library", "settings"):
+        app.go(view)
+        assert app.main_slot.content is not None
+    app.run_setup_check()
+    assert app.checks
+    for job in app.jobs.jobs:
+        app.jobs.stop(job.id)
+
+
+def test_adding_files(app, tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(app, "start", lambda step, item, then=None, new=False: started.append(
+        (step, item.title, then)))
+    notes = tmp_path / "notes.pdf"
+    notes.write_bytes(b"%PDF")
+    lecture = tmp_path / "lecture.mp3"
+    lecture.write_bytes(b"x")
+    (tmp_path / "photo.png").write_bytes(b"x")
+
+    app.add_options["subject"] = "History"
+    app.add_paths([notes, lecture, tmp_path / "photo.png"])
+    assert [i.title for i in app.library.items("History")] and "History" in app.library.subjects()
+    assert started == [("transcribe", "lecture", None)]  # separate tools: only transcription
+    assert any("photo.png" in d.content.value for d in app.page.dialogs)
+
+    started.clear()
+    app.prefs.workflow = "automatic"
+    app.prefs.auto_steps = ["transcribe", "summarize", "exam"]
+    app.add_paths([notes, lecture])
+    assert started == [("summarize", "notes", ["exam"]),
+                       ("transcribe", "lecture", ["summarize", "exam"])]
+
+
+def test_steps_wait_for_the_transcript(app, tmp_path, monkeypatch):
+    ran = []
+
+    def fake(step):
+        def make(settings, item, *a, **k):
+            def run(job):
+                ran.append(step)
+                if step == "transcribe":  # like the real one: the transcript is saved
+                    (item.path / "transcript.json").write_text("{}", encoding="utf-8")
+                return step
+            return run
+        return make
+    for name in ("transcribe", "summarize", "prepare_chat", "make_exam"):
+        monkeypatch.setattr(tasks, name, fake(name))
+    lecture = tmp_path / "lecture.mp3"
+    lecture.write_bytes(b"x")
+    item = app.library.add(lecture, "media")
+
+    job = app.start("exam", item)
+    assert job.task == "transcribe"  # no transcript yet: transcribe first
+    for _ in range(200):  # the follow-up is queued when the first job ends
+        app.jobs.wait()
+        if len(ran) == 2:
+            break
+        time.sleep(0.01)
+    app.jobs.wait()
+    assert ran == ["transcribe", "make_exam"]
+
+
+def test_exam_checking(app, tmp_path):
+    ui_app._demo(app, tmp_path / "demo")
+    for job in app.jobs.jobs:
+        app.jobs.stop(job.id)
+    item = next(i for i in app.library.items() if i.title == "الثورة الفرنسية")
+    app.answer(item, 0, 1)  # the right year
+    app.check_exam(item)
+    app.self_check(item, 1, True)
+    app.go("exam", item.id)
+    text = repr(app.main_slot.content)
+    assert app.exam_answers[item.id]["checked"]
+    assert text  # drawn without errors after checking
+
+
+def test_subject_dialog_and_moves(app, tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_text("hello", encoding="utf-8")
+    item = app.library.add(f, "document")
+    app.subject_dialog()
+    dialog = app.page.dialogs[-1]
+    dialog.content.value = "Physics"
+    dialog.actions[1].on_click(None)
+    assert "Physics" in app.library.subjects() and not app.page.dialogs
+    app.move_item(item, "Physics")
+    assert app.library.get(item.id).subject == "Physics"
+    app.delete_subject("Physics")  # not empty: a message, nothing deleted
+    assert "Physics" in app.library.subjects()
+
+
+def test_subject_names_in_arabic(app):
+    app.set_pref("language", "ar")
+    assert screens.subject_name(app, "Unsorted") == "غير مصنّف"
+    assert screens.subject_name(app, "History") == "History"
