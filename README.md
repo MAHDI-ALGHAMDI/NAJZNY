@@ -83,11 +83,20 @@ This checks Python, audio decoding and Ollama, detects your RAM and GPU, and pic
 
 To choose models yourself, set `NAJIZNI_WHISPER_MODEL`, `NAJIZNI_LLM_MODEL` or `NAJIZNI_EMBED_MODEL`. `NAJIZNI_HOME` changes where your data is stored.
 
-### 4. Run *(planned)*
+### 4. Try it from the command line
+
+The desktop app is still being built. Meanwhile you can already transcribe and summarize:
 
 ```bash
-najizni
+najizni transcribe lecture.mp4             # add --lang ar or --lang en to skip detection
+najizni summarize lecture.mp4              # transcribes first if needed
+najizni summarize meeting.m4a --kind meeting
+najizni summarize chapter4.pdf             # documents work too
 ```
+
+Results (transcript as .txt/.srt, summary as Markdown) are saved in your Najizni data folder, shown by the setup check. Press Ctrl+C at any time: running the same command again continues where it stopped.
+
+### 5. Desktop app *(in progress)*
 
 Detailed per-OS guides will live in [`docs/`](docs/).
 

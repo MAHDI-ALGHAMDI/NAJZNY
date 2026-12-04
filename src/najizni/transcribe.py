@@ -74,7 +74,7 @@ def _srt_time(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def _write_json_atomic(path: Path, data: dict) -> None:
+def write_json_atomic(path: Path, data: dict) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)  # never leaves a half-written checkpoint
@@ -173,7 +173,7 @@ class Transcriber:
                     # Keep one language for the whole file once detected.
                     state["language"] = info.language
             state["chunks"][str(i)] = rows
-            _write_json_atomic(ckpt_path, state)
+            write_json_atomic(ckpt_path, state)
 
         if on_progress:
             on_progress(duration, duration)
@@ -184,7 +184,7 @@ class Transcriber:
             for row in state["chunks"][str(i)]
         ]
         result = Transcript(path.name, state["language"] or "unknown", duration, segments)
-        _write_json_atomic(work_dir / "transcript.json", result.to_dict())
+        write_json_atomic(work_dir / "transcript.json", result.to_dict())
         ckpt_path.unlink(missing_ok=True)
         return result
 

@@ -25,6 +25,9 @@ dependencies = [
     "psutil>=5.9",
 ]
 
+[project.scripts]
+najizni = "najizni.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.5"]
 
