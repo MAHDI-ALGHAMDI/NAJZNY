@@ -4,7 +4,7 @@ A native desktop app built with Flet. Goal: simple enough for anyone, polished e
 
 ## Decisions
 
-- **Layout:** left sidebar (right sidebar in Arabic).
+- **Layout follows the interface language:** English reads left to right, with the sidebar on the left. Arabic reads right to left, with the sidebar on the right. Switching the language mirrors the whole app at once. In Flet this is `page.rtl = True` for Arabic, so there is one layout, not two. Timestamps, numbers and model names stay left to right inside Arabic text.
 - **Separate sections:** Transcribe, Summarize, Chat and Exam are separate tools, each with its own screen and its own file picker. They do not share one combined screen.
 - **Parallel work:** a long job keeps running when you switch sections. You can transcribe one file while you summarize or chat with another.
 - **Workflow setting:** in Settings, *Separate tools* (default) or *Automatic*: add a file once and the steps you tick (transcribe, summarize, prepare chat, make exam) run one after another on the same file.
