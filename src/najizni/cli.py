@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, content, media
+from . import config, media
 from .documents import DocumentError, load_document
 from .library import Item, Library, LibraryError
 from .transcribe import Transcriber, Transcript, format_time
@@ -68,12 +68,11 @@ def get_transcript(settings: config.Settings, item: Item, lang: str | None) -> T
 
 def get_sections(settings: config.Settings, item: Item, lang: str | None):
     """The file's sections (about 25 minutes, or a few pages, each) and its language."""
+    from .tasks import sections_for
+
     if item.kind == "document":
-        doc = load_document(item.source)
-        return content.sections_from_document(doc), content.detect_language(doc.text)
-    t = get_transcript(settings, item, lang)
-    language = t.language if t.language in ("ar", "en") else content.detect_language(t.text)
-    return content.sections_from_transcript(t), language
+        return sections_for(item)
+    return sections_for(item, get_transcript(settings, item, lang))
 
 
 def cmd_transcribe(args, settings) -> int:
