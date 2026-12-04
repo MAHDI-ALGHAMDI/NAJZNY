@@ -1,6 +1,7 @@
 import pytest
 
 from najizni import cli, config, llm
+from najizni.exam import load_exam
 from najizni.library import UNSORTED
 
 from .test_summarize import FakeLLM
@@ -136,3 +137,49 @@ def test_chat_explains_missing_models(home, tmp_path, monkeypatch, capsys):
     notes.write_text("hello", encoding="utf-8")
     assert cli.main(["chat", str(notes)]) == 1
     assert "ollama pull" in capsys.readouterr().out
+
+
+def test_exam_make_take_and_reuse(home, tmp_path, monkeypatch, capsys):
+    from .test_exam import FakeExamLLM
+
+    fake = FakeExamLLM()
+    monkeypatch.setattr(llm, "check_llm", lambda s: None)
+    monkeypatch.setattr(llm, "build_chat_model", lambda s, temperature=0.2: fake)
+    notes = tmp_path / "notes.txt"
+    notes.write_text("Paris is the capital of France. " * 40, encoding="utf-8")
+
+    def answer_with(choices):
+        it = iter(choices)
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(it))
+
+    assert cli.main(["exam", str(notes), "--count", "2", "--type", "mcq", "--no-quiz"]) == 0
+    assert "Saved exam.md" in capsys.readouterr().out
+    [item] = library().items()
+    assert item.results["exam"]
+    saved = load_exam(item.path)
+    letters = ["ABCD"[q.correct] for q in saved.questions]
+
+    answer_with([letters[0].lower(), "z"])  # one right, one wrong
+    assert cli.main(["exam", str(notes), "--count", "2", "--type", "mcq"]) == 0
+    out = capsys.readouterr().out
+    assert "Using the saved exam" in out and len(fake.prompts) == 1
+    assert "Correct!" in out and "Not quite" in out and "Score: 1 / 2 (50%)" in out
+
+    answer_with([letters[0], letters[1]])
+    assert cli.main(["exam", str(notes), "--count", "2", "--type", "mcq", "--new"]) == 0
+    assert len(fake.prompts) == 2  # --new wrote new questions
+    assert "Score: 2 / 2" in capsys.readouterr().out
+
+
+def test_exam_short_answers_are_self_checked(home, tmp_path, monkeypatch, capsys):
+    from .test_exam import FakeExamLLM
+
+    monkeypatch.setattr(llm, "check_llm", lambda s: None)
+    monkeypatch.setattr(llm, "build_chat_model", lambda s, temperature=0.2: FakeExamLLM("short"))
+    it = iter(["my answer", "نعم"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(it))
+    notes = tmp_path / "notes.txt"
+    notes.write_text("Entropy measures disorder. " * 40, encoding="utf-8")
+    assert cli.main(["exam", str(notes), "--count", "1", "--type", "short"]) == 0
+    out = capsys.readouterr().out
+    assert "Model answer: A model answer." in out and "Score: 1 / 1" in out

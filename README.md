@@ -85,7 +85,7 @@ To choose models yourself, set `NAJIZNI_WHISPER_MODEL`, `NAJIZNI_LLM_MODEL` or `
 
 ### 4. Try it from the command line
 
-The desktop app is still being built. Meanwhile you can already transcribe, summarize and chat:
+The desktop app is still being built. Meanwhile you can already transcribe, summarize, chat and make exams:
 
 ```bash
 najizni transcribe lecture.mp4             # add --lang ar or --lang en to skip detection
@@ -104,6 +104,15 @@ najizni chat lecture.mp4 --new             # forget the earlier conversation
 ```
 
 The first chat with a file prepares a search index for it (once; it resumes if stopped). The conversation is saved with the file in your library.
+
+Make an exam and take it in the terminal. Questions come from every part of the file, are checked before you see them (four different options, one right answer, no repeats), and are saved as `exam.md` with an answer key:
+
+```bash
+najizni exam lecture.mp4                   # 10 questions, multiple choice and short answer
+najizni exam lecture.mp4 --count 20 --type mcq --level hard
+najizni exam lecture.mp4 --new             # new questions
+najizni exam lecture.mp4 --no-quiz         # only save exam.md, e.g. to print it
+```
 
 Your library, organized by subject:
 

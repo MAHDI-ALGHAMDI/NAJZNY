@@ -6,6 +6,8 @@ models return valid, complete results.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -34,3 +36,21 @@ class MeetingSummary(BaseModel):
     key_points: list[str] = Field(description="Main topics discussed, one sentence each")
     decisions: list[str] = Field(default_factory=list, description="Decisions that were made")
     action_items: list[ActionItem] = Field(default_factory=list, description="Tasks agreed on")
+
+
+class ExamQuestion(BaseModel):
+    type: Literal["mcq", "short"] = Field(description="mcq = multiple choice, short = short answer")
+    question: str = Field(description="The question, complete and clear on its own")
+    options: list[str] = Field(
+        default_factory=list,
+        description="For mcq: exactly 4 different options, one of them correct. For short: empty",
+    )
+    answer: str = Field(
+        description="For mcq: the correct option, copied exactly. "
+                    "For short: a model answer in 1-3 sentences",
+    )
+    explanation: str = Field(description="One sentence: why this is the answer, from the text")
+
+
+class QuestionSet(BaseModel):
+    questions: list[ExamQuestion]

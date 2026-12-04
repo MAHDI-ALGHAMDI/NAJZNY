@@ -3,6 +3,7 @@
     najizni transcribe lecture.mp4 [--subject History] [--lang ar|en]
     najizni summarize lecture.mp4 [--subject History] [--kind lecture|meeting]
     najizni chat lecture.mp4 [-q "What is entropy?"]   # no -q: ask in a loop
+    najizni exam lecture.mp4 [--count 10] [--type mixed|mcq|short] [--level easy|medium|hard]
     najizni library                     # subjects and how many files each has
     najizni library History             # the files in one subject
     najizni subject add|rename|delete ...
@@ -65,6 +66,16 @@ def get_transcript(settings: config.Settings, item: Item, lang: str | None) -> T
     return t
 
 
+def get_sections(settings: config.Settings, item: Item, lang: str | None):
+    """The file's sections (about 25 minutes, or a few pages, each) and its language."""
+    if item.kind == "document":
+        doc = load_document(item.source)
+        return content.sections_from_document(doc), content.detect_language(doc.text)
+    t = get_transcript(settings, item, lang)
+    language = t.language if t.language in ("ar", "en") else content.detect_language(t.text)
+    return content.sections_from_transcript(t), language
+
+
 def cmd_transcribe(args, settings) -> int:
     item = _add(settings, args)
     t = get_transcript(settings, item, args.lang)
@@ -86,15 +97,7 @@ def cmd_summarize(args, settings) -> int:
         return 1
 
     item = _add(settings, args)
-    if item.kind == "document":
-        doc = load_document(item.source)
-        sections = content.sections_from_document(doc)
-        language = content.detect_language(doc.text)
-    else:
-        t = get_transcript(settings, item, args.lang)
-        sections = content.sections_from_transcript(t)
-        language = t.language if t.language in ("ar", "en") else content.detect_language(t.text)
-
+    sections, language = get_sections(settings, item, args.lang)
     print(f"Summarizing {len(sections)} section(s) with {settings.models.llm_model}...")
     start = time.monotonic()
     result = Summarizer(build_chat_model(settings), settings.models.llm_model).summarize(
@@ -161,6 +164,78 @@ def cmd_chat(args, settings) -> int:
         if not q:
             break
         _print_answer(session.ask(q))
+    return 0
+
+
+_CHOICES = {"a": 0, "b": 1, "c": 2, "d": 3, "1": 0, "2": 1, "3": 2, "4": 3,
+            "أ": 0, "ا": 0, "ب": 1, "ج": 2, "د": 3}
+_YES = {"y", "yes", "ن", "نعم"}
+
+
+def take_exam(exam) -> tuple[int, int]:
+    """Ask every question in the terminal. Returns (right, total)."""
+    letters = exam.letters()
+    right = 0
+    for n, q in enumerate(exam.questions, 1):
+        print(f"\n{n}/{len(exam.questions)}. {q.question}")
+        if q.type == "mcq":
+            for i, opt in enumerate(q.options):
+                print(f"   {letters[i]}) {opt}")
+            choice = _CHOICES.get(input("Your answer: ").strip().lower().rstrip(")"))
+            ok = choice is not None and q.is_correct(choice)
+            print("Correct!" if ok else f"Not quite. The answer is {letters[q.correct]}) {q.answer}")
+        else:
+            input("Your answer: ")
+            print(f"Model answer: {q.answer}")
+            ok = input("Did you get it right? (y/n): ").strip().lower() in _YES
+        right += ok
+        print(f"   {q.explanation} [{q.cite}]")
+    return right, len(exam.questions)
+
+
+def cmd_exam(args, settings) -> int:
+    from .exam import CHECKPOINT_NAME, EXAM_FILE, ExamMaker, load_exam
+    from .llm import LLMUnavailable, build_chat_model, check_llm
+
+    try:
+        check_llm(settings)
+    except LLMUnavailable as exc:
+        print(exc)
+        return 1
+
+    item = _add(settings, args)
+    sections, language = get_sections(settings, item, args.lang)
+    if not sections:
+        print("This file has no text to make an exam from.")
+        return 1
+    # A little more variety than summaries: a new exam should not repeat the last one.
+    maker = ExamMaker(build_chat_model(settings, temperature=0.7), settings.models.llm_model)
+    key = maker.job_key(sections, language, args.count, args.type, args.level, args.kind)
+    if args.new:
+        for name in (EXAM_FILE, CHECKPOINT_NAME):
+            (item.path / name).unlink(missing_ok=True)
+    exam = load_exam(item.path)
+    if exam and exam.key == key:
+        print("Using the saved exam. Add --new for new questions.")
+    else:
+        print(f"Writing {args.count} questions from {len(sections)} section(s) "
+              f"with {settings.models.llm_model}...")
+        start = time.monotonic()
+        exam = maker.make(
+            sections, language, item.path, count=args.count, types=args.type,
+            level=args.level, kind=args.kind,
+            on_progress=lambda d, tot: _bar(d, tot, start, "Writing"),
+        )
+        print()
+        if len(exam.questions) < args.count:
+            print(f"Made {len(exam.questions)} good questions out of {args.count}: "
+                  "the others did not pass the checks.")
+    (item.path / "exam.md").write_text(exam.to_markdown(), encoding="utf-8")
+    print(f"Saved exam.md (questions, then answers) in {item.path}")
+    if args.no_quiz or not exam.questions:
+        return 0
+    right, total = take_exam(exam)
+    print(f"\nScore: {right} / {total} ({right / total:.0%})")
     return 0
 
 
@@ -232,6 +307,20 @@ def main(argv: list[str] | None = None) -> int:
                    help="ask this and exit (can be given more than once)")
     p.add_argument("--new", action="store_true", help="forget the earlier conversation")
     p.set_defaults(func=cmd_chat, needs_file=True)
+
+    p = sub.add_parser("exam", help="make an exam from a recording or a document, and take it")
+    p.add_argument("file", type=Path)
+    p.add_argument("--subject", help="library subject, e.g. History (created if new)")
+    p.add_argument("--count", type=int, default=10, choices=range(1, 51), metavar="1-50",
+                   help="number of questions (default 10)")
+    p.add_argument("--type", choices=["mixed", "mcq", "short"], default="mixed",
+                   help="multiple choice, short answer, or both (default)")
+    p.add_argument("--level", choices=["easy", "medium", "hard"], default="medium")
+    p.add_argument("--kind", choices=["lecture", "meeting"], default="lecture")
+    p.add_argument("--lang", choices=["ar", "en"], help="spoken language (default: detect)")
+    p.add_argument("--new", action="store_true", help="write new questions")
+    p.add_argument("--no-quiz", action="store_true", help="only save the exam, do not ask it")
+    p.set_defaults(func=cmd_exam, needs_file=True)
 
     p = sub.add_parser("library", help="list subjects, or the files in one subject")
     p.add_argument("subject", nargs="?")
