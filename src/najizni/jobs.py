@@ -151,7 +151,7 @@ class JobManager:
     def wait(self, timeout: float = 10.0) -> None:
         """Block until no job is running or waiting (for tests and shutdown)."""
         end = time.monotonic() + timeout
-        while self.active() and time.monotonic() < end:
+        while (self.active() or self._threads) and time.monotonic() < end:
             time.sleep(0.01)
 
     # ----- inside -----
@@ -213,10 +213,13 @@ class JobManager:
         finally:
             with self._lock:
                 job._stop = None
-                self._threads.pop(job.id, None)
         if job.state == DONE and self.on_done:
             try:
-                self.on_done(job)
+                self.on_done(job)  # may queue the next step for this file
             except Exception:
                 log.exception("Queuing the next step after job %s failed", job.id)
+        # Only now is the job's work over: `wait()` watches this, so it never
+        # returns between "done" and the next step being queued.
+        with self._lock:
+            self._threads.pop(job.id, None)
         self._schedule()

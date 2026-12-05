@@ -77,6 +77,8 @@ def test_choosing_another_whisper_size_loads_it(env):
     settings, _, _ = env
     first = tasks.shared_transcriber(settings)
     assert tasks.shared_transcriber(settings) is first
-    fast = replace(settings, models=replace(settings.models, whisper_model="small"))
-    second = tasks.shared_transcriber(fast)
-    assert second is not first and second.settings.models.whisper_model == "small"
+    # Pick a size other than the automatic one (GitHub's Macs get "small").
+    other = "tiny" if settings.models.whisper_model != "tiny" else "base"
+    changed = replace(settings, models=replace(settings.models, whisper_model=other))
+    second = tasks.shared_transcriber(changed)
+    assert second is not first and second.settings.models.whisper_model == other

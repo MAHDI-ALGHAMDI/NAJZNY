@@ -122,3 +122,27 @@ def test_overall_progress_and_eta():
     assert 85 < job.eta_seconds() < 95
     gate.set()
     m.wait()
+
+
+def test_wait_includes_the_done_hook():
+    """wait() must not return between "done" and the next step being queued."""
+    import threading as _t
+
+    hook_started, release = _t.Event(), _t.Event()
+    finished = []
+
+    def on_done(job):
+        hook_started.set()
+        release.wait(2)
+        finished.append(job.id)
+
+    m = JobManager(on_done=on_done)
+    m.submit("Lecture 1", "summarize", "item-1", lambda j: "ok")
+    assert hook_started.wait(2)
+    waiter = _t.Thread(target=m.wait)
+    waiter.start()
+    waiter.join(0.2)
+    assert waiter.is_alive()  # still waiting while the hook runs
+    release.set()
+    waiter.join(2)
+    assert not waiter.is_alive() and finished == [1]

@@ -32,7 +32,7 @@ najizni = "najizni.cli:main"
 najizni-app = "najizni.ui.app:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.5"]
+dev = ["pytest>=8.0", "pytest-timeout>=2.3", "ruff>=0.5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
