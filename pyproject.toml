@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "najizni"
+version = "0.7.0"
+description = "Local-first app that transcribes, summarizes, chats with, and quizzes you on lectures and meetings."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "flet[desktop]>=1.0",  # the desktop window; najizni-app --web also needs flet-web
+    "faster-whisper>=1.0",
+    "huggingface-hub>=0.24",
+    "langchain>=1.0",
+    "langchain-core>=1.0",
+    "langchain-text-splitters>=1.0",
+    "langchain-ollama>=1.0",
+    # LM Studio, llama.cpp, Jan: OpenAI-compatible servers on this computer
+    "langchain-openai>=1.0",
+    "langchain-chroma>=1.0",
+    "chromadb>=1.0",
+    "pypdf>=4.0",
+    "python-docx>=1.1",
+    "pydantic>=2.7",
+    "psutil>=5.9",
+]
+
+[project.scripts]
+najizni = "najizni.cli:main"
+najizni-app = "najizni.ui.app:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-timeout>=2.3", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"najizni.ui" = ["assets/fonts/*.ttf", "assets/fonts/OFL.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
