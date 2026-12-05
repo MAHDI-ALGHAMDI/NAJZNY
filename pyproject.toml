@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
-    "flet>=1.0",
+    "flet[desktop]>=1.0",  # the desktop window; najizni-app --web also needs flet-web
     "faster-whisper>=1.0",
     "huggingface-hub>=0.24",
     "langchain>=1.0",

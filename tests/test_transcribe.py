@@ -130,3 +130,52 @@ def test_another_size_does_not_reuse_progress(tmp_path, settings, small_chunks):
     result = Transcriber(bigger, lambda: second).transcribe(audio, tmp_path / "job")
     assert len(second.calls) == 3  # started again, not mixed with the tiny model's chunks
     assert result.model == "small"
+
+
+def gpu_settings(settings):
+    from dataclasses import replace
+
+    return replace(settings, models=replace(settings.models, whisper_device="cuda",
+                                            whisper_compute_type="float16"))
+
+
+class GpuFailsWhisper(FakeWhisper):
+    """Loads, then fails on the first chunk, like a card without cuDNN."""
+
+    def transcribe(self, audio, language=None, **kwargs):
+        raise RuntimeError("Unable to load any of {libcudnn_ops.so.9}")
+
+
+def test_gpu_error_on_the_first_chunk_switches_to_the_cpu(tmp_path, settings):
+    audio = tmp_path / "a.wav"
+    write_wav(audio, 3)
+    cpu = FakeWhisper()
+    t = Transcriber(gpu_settings(settings), lambda: GpuFailsWhisper() if t.device == "cuda" else cpu)
+    result = t.transcribe(audio, tmp_path / "job")
+    assert t.device == "cpu" and len(cpu.calls) == 1 and result.segments
+
+
+def test_gpu_error_when_loading_switches_to_the_cpu(tmp_path, settings):
+    audio = tmp_path / "a.wav"
+    write_wav(audio, 3)
+    cpu = FakeWhisper()
+
+    def load():
+        if t.device == "cuda":
+            raise RuntimeError("CUDA failed with error CUDA driver version is insufficient")
+        return cpu
+    t = Transcriber(gpu_settings(settings), load)
+    assert t.transcribe(audio, tmp_path / "job").segments and t.device == "cpu"
+
+
+def test_other_errors_are_not_hidden(tmp_path, settings):
+    audio = tmp_path / "a.wav"
+    write_wav(audio, 3)
+
+    class Broken(FakeWhisper):
+        def transcribe(self, audio, language=None, **kwargs):
+            raise ValueError("bad audio")
+    t = Transcriber(gpu_settings(settings), Broken)
+    with pytest.raises(ValueError, match="bad audio"):
+        t.transcribe(audio, tmp_path / "job")
+    assert t.device == "cuda"

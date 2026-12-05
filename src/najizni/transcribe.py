@@ -11,6 +11,7 @@ saved to a checkpoint file, so:
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -20,7 +21,11 @@ from . import media
 from .config import Settings
 from .storage import write_json_atomic
 
+log = logging.getLogger(__name__)
+
 CHUNK_SECONDS = 600
+# Words in the errors CTranslate2 gives when NVIDIA's libraries are missing or too old.
+_GPU_ERRORS = ("cuda", "cublas", "cudnn", "libcu", "nvidia")
 CHECKPOINT_NAME = "transcript.partial.json"
 
 
@@ -91,23 +96,66 @@ class Transcriber:
         self.settings = settings
         self._factory = model_factory or self._load_model
         self._model = None
+        self.device = settings.models.whisper_device
 
     def _load_model(self):
         from faster_whisper import WhisperModel
 
         m = self.settings.models
+        on_gpu = self.device == "cuda"
         return WhisperModel(
             m.whisper_model,
-            device=m.whisper_device,
-            compute_type=m.whisper_compute_type,
+            device=self.device,
+            compute_type=m.whisper_compute_type if on_gpu else "int8",
             download_root=str(self.settings.data_dir / "models"),
         )
 
     @property
     def model(self):
         if self._model is None:
-            self._model = self._factory()
+            try:
+                self._model = self._factory()
+            except Exception as exc:
+                if not self._use_cpu_instead(exc):
+                    raise
+                self._model = self._factory()
         return self._model
+
+    def _use_cpu_instead(self, exc: Exception) -> bool:
+        """After a GPU error, switch to the CPU: slower, but the transcription finishes.
+
+        An NVIDIA card without CUDA 12 and cuDNN 9 fails like this, at load
+        time or on the first chunk.
+        """
+        if self.device == "cpu" or not any(w in str(exc).lower() for w in _GPU_ERRORS):
+            return False
+        log.warning("Whisper cannot use the GPU (%s); using the CPU instead", exc)
+        self.device = "cpu"
+        self._model = None
+        return True
+
+    def _chunk(self, audio, start: float, language: str | None):
+        """Transcribe one chunk: its rows and the language Whisper heard."""
+        for attempt in (1, 2):
+            try:
+                segments, info = self.model.transcribe(
+                    audio,
+                    language=language,
+                    vad_filter=True,  # skips silence: faster, fewer made-up words
+                    beam_size=5,
+                )
+                # The segments are produced while this list is read, so GPU
+                # errors show up here too.
+                rows = [
+                    [round(start + s.start, 2), round(start + s.end, 2), s.text.strip()]
+                    for s in segments
+                    if s.text.strip()
+                ]
+                return rows, info.language
+            except Exception as exc:
+                if attempt == 2 or not self._use_cpu_instead(exc):
+                    raise
+        raise AssertionError("unreachable")
 
     def transcribe(
         self,
@@ -158,20 +206,10 @@ class Transcriber:
             audio = media.read_audio(path, start, chunk)
             rows = []
             if audio.size:
-                segments, info = self.model.transcribe(
-                    audio,
-                    language=state["language"],
-                    vad_filter=True,  # skips silence: faster, fewer made-up words
-                    beam_size=5,
-                )
-                rows = [
-                    [round(start + s.start, 2), round(start + s.end, 2), s.text.strip()]
-                    for s in segments
-                    if s.text.strip()
-                ]
+                rows, heard = self._chunk(audio, start, state["language"])
                 if state["language"] is None:
                     # Keep one language for the whole file once detected.
-                    state["language"] = info.language
+                    state["language"] = heard
             state["chunks"][str(i)] = rows
             write_json_atomic(ckpt_path, state)
 

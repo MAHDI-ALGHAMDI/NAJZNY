@@ -61,6 +61,8 @@ Speed depends on your hardware. An NVIDIA GPU is much faster than a CPU, and on 
 
 You need two things besides Najizni itself: **Python 3.11+** and a program that runs the language model locally: **Ollama** (used below), or LM Studio, llama.cpp or Jan (see [Choosing models](#choosing-models)). No separate ffmpeg install is needed: audio and video decoding comes bundled with the Python packages.
 
+> **Testing on Windows or macOS?** Follow [docs/testing-on-your-computer.md](docs/testing-on-your-computer.md): it walks through the install and a trial run that saves a report.
+
 ### 1. Install Ollama
 
 Download it from <https://ollama.com/download> (macOS, Linux, Windows), then start it.
@@ -91,7 +93,7 @@ To choose models yourself, see [Choosing models](#choosing-models). `NAJIZNI_HOM
 
 ### 4. Try it from the command line
 
-The desktop app is still being built. Meanwhile you can already transcribe, summarize, chat and make exams:
+Everything the app does is also available from the command line:
 
 ```bash
 najizni transcribe lecture.mp4             # add --lang ar or --lang en to skip detection
