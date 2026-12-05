@@ -3,6 +3,7 @@
     najizni-app              # open the app
     najizni-app --web        # open it in the browser instead (for development)
     najizni-app --demo       # sample files and running jobs, to try the interface
+    najizni-app --setup      # the first-run setup screen again
 
 The screen is rebuilt from the app's state after every action. While jobs
 run, only the sidebar (logo ring, badges) and the visible screen are
@@ -46,7 +47,8 @@ class NajizniApp:
         self.library = Library(self.settings.data_dir / "library")
         self.jobs = JobManager(self.prefs.parallel_jobs, on_change=self._jobs_changed,
                                on_done=self._job_done)
-        self.view = "transcribe"
+        # The first-run screen until it is finished or skipped once.
+        self.view = "transcribe" if self.prefs.setup_done else "setup"
         self.selected: dict[str, str] = {}  # section -> item id
         self.library_subject: str | None = None
         self.library_item: str | None = None
@@ -56,6 +58,9 @@ class NajizniApp:
         self.pending_question: dict[str, str] = {}
         self.follow_ups: dict[int, list[str]] = {}
         self.checks: list[doctor.Check] = []
+        self.checking = False
+        self.installed_models: list[str] | None = None  # from the model program, at the last check
+        self.whisper_ready = False
         self._chats: dict[str, object] = {}
         self._dirty = False
         self._job_states: tuple = ()
@@ -78,6 +83,8 @@ class NajizniApp:
         page.on_platform_brightness_change = lambda e: self.render()
         threading.Thread(target=self._refresher, daemon=True, name="ui-refresh").start()
         self.render()
+        if self.view == "setup":
+            self.run_setup_check()
 
     # ----- look -----
 
@@ -101,6 +108,7 @@ class NajizniApp:
 
     def render(self) -> None:
         self._apply_look()
+        self.sidebar_slot.visible = self.view != "setup"  # the first-run screen stands alone
         self.sidebar_slot.content = self._sidebar()
         self.main_slot.content = self._screen()
         if not self.page.controls:
@@ -366,6 +374,8 @@ class NajizniApp:
         return job
 
     def _job_done(self, job: Job) -> None:
+        if job.task == "download":
+            self.run_setup_check()  # show the new models as ready
         then = self.follow_ups.pop(job.id, None)
         if then:
             self.start(then[0], self.library.get(job.item_id), then=then[1:])
@@ -481,8 +491,41 @@ class NajizniApp:
     # ----- settings -----
 
     def run_setup_check(self) -> None:
-        self.checks = doctor.run_checks(self.settings, config.detect_hardware())
+        """Check the setup and the models in the background, then redraw."""
+        if self.checking:
+            return
+        self.checking = True
         self.render()
+        settings = self.settings
+
+        def work():
+            try:
+                self.checks = doctor.run_checks(settings, self.hardware())
+                self.installed_models = llm.list_models(settings)
+                self.whisper_ready = doctor.whisper_downloaded(
+                    settings.models.whisper_model, settings.data_dir / "models")
+            finally:
+                self.checking = False
+            self.render()
+
+        self.page.run_thread(work)
+
+    # ----- first-run setup -----
+
+    def open_setup(self) -> None:
+        self.go("setup")
+        self.run_setup_check()
+
+    def download_models(self) -> Job:
+        job = self.jobs.submit(self.t("najizni_models"), "download", "setup",
+                               tasks.download_models(self.settings))
+        self.render()
+        return job
+
+    def finish_setup(self) -> None:
+        self.prefs.setup_done = True
+        save_prefs(self.prefs, self.settings.data_dir)
+        self.go("transcribe")
 
 
 # ----- demo data, to try the interface without models -----
@@ -564,13 +607,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--web", action="store_true", help="open in the browser")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--demo", action="store_true", help="sample files and jobs")
+    parser.add_argument("--setup", action="store_true", help="open the first-run setup screen")
     args = parser.parse_args(argv)
 
     def start(page: ft.Page) -> None:
         app = NajizniApp(page)
         if args.demo:
             _demo(app, app.settings.data_dir / "demo-files")
+            if app.view == "setup" and not args.setup:
+                app.view = "transcribe"  # the demo is for looking around
             app.render()
+        if args.setup and app.view != "setup":
+            app.open_setup()
 
     ft.run(start, assets_dir=str(ASSETS), no_cdn=True, port=args.port,
            view=ft.AppView.WEB_BROWSER if args.web else ft.AppView.FLET_APP)

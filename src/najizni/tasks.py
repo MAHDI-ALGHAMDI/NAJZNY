@@ -11,7 +11,7 @@ import json
 import threading
 from collections.abc import Callable
 
-from . import content, llm, rag
+from . import content, doctor, llm, rag
 from .config import Settings
 from .documents import load_document
 from .exam import ExamMaker
@@ -125,6 +125,48 @@ def make_exam(settings: Settings, item: Item, count: int = 10, types: str = "mix
         if exam is not None:
             (item.path / "exam.md").write_text(exam.to_markdown(), encoding="utf-8")
         return exam
+    return run
+
+
+def download_models(settings: Settings) -> Callable[[Job], object]:
+    """Download whatever is missing: the Whisper size, then the Ollama models.
+
+    Whisper comes first because it does not need Ollama. Other programs
+    (LM Studio...) download their own models, so only Whisper is fetched then.
+    """
+    def run(job: Job):
+        cache = settings.data_dir / "models"
+        whisper = settings.models.whisper_model
+        need_whisper = not doctor.whisper_downloaded(whisper, cache)
+        installed: list[str] | None = []
+        pulls: list[str] = []
+        if settings.llm_engine == "ollama":
+            installed = doctor.ollama_models(settings.llm_url)
+            wanted = dict.fromkeys([settings.models.llm_model, settings.models.embed_model])
+            pulls = [m for m in wanted if installed is None or not doctor.has_model(installed, m)]
+        steps = int(need_whisper) + len(pulls)
+        done = 0
+        job.progress(0, max(1, steps))
+        if need_whisper:
+            if not doctor.prefetch_whisper(whisper, cache):
+                raise RuntimeError("faster-whisper is not installed.")
+            done += 1
+            job.progress(done, steps)
+        if pulls and installed is None:
+            raise llm.LLMUnavailable(f"Ollama is not running. {doctor.OLLAMA_HELP}")
+        for model in pulls:
+            if job.should_stop():
+                return None
+            ok = doctor.pull_ollama(
+                settings.llm_url, model, should_stop=job.should_stop,
+                on_progress=lambda d, t, base=done: job.progress(base + (d / t if t else 0), steps))
+            if not ok:
+                return None
+            done += 1
+            job.progress(done, steps)
+        job.progress(1, 1)
+        return [whisper] * need_whisper + pulls
+
     return run
 
 

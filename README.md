@@ -140,7 +140,10 @@ Results (transcript as .txt/.srt, summary as Markdown) are saved in your Najizni
 ```bash
 najizni-app            # the app
 najizni-app --demo     # sample files and running jobs, to look around without models
+najizni-app --setup    # the first-run screen again (checks and model downloads)
 ```
+
+On the first start the app checks your computer and offers to download the models, with a progress bar.
 
 The app has a section for each tool (Transcribe, Summarize, Chat, Exam), a Library sorted by subject, and Settings. Long jobs run in the background, so you can transcribe one file while you chat with another. The interface is in English and Arabic: Arabic switches the whole layout to right-to-left.
 

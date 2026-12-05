@@ -157,6 +157,45 @@ def pull_ollama_model(model: str) -> bool:
     return subprocess.run([exe, "pull", model], check=False).returncode == 0
 
 
+def pull_ollama(url: str, model: str, on_progress=None, should_stop=None) -> bool:
+    """Download an Ollama model through Ollama's own API, reporting bytes.
+
+    `on_progress(done_bytes, total_bytes)`; returns False if stopped (Ollama
+    keeps the finished parts, so pulling again continues). Raises
+    RuntimeError with Ollama's message if the download fails.
+    """
+    if not is_local_url(url):
+        raise RuntimeError(f"{url} is not a local address.")
+    body = json.dumps({"model": model, "stream": True}).encode("utf-8")
+    req = urllib.request.Request(f"{url.rstrip('/')}/api/pull", data=body,
+                                 headers={"Content-Type": "application/json"})
+    layers: dict[str, tuple[int, int]] = {}  # digest -> (completed, total)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        for raw in resp:
+            if should_stop and should_stop():
+                return False
+            line = raw.strip()
+            if not line:
+                continue
+            msg = json.loads(line)
+            if msg.get("error"):
+                raise RuntimeError(f"Ollama could not download {model}: {msg['error']}")
+            if msg.get("digest") and msg.get("total"):
+                layers[msg["digest"]] = (msg.get("completed", 0), msg["total"])
+                if on_progress:
+                    on_progress(sum(c for c, _ in layers.values()),
+                                sum(t for _, t in layers.values()))
+            if msg.get("status") == "success":
+                return True
+    raise RuntimeError(f"Ollama stopped before {model} was downloaded.")
+
+
+def whisper_downloaded(size: str, cache_dir: Path) -> bool:
+    """True if this Whisper size is already in Najizni's models folder."""
+    # Hugging Face stores "Systran/faster-whisper-medium" as models--Systran--faster-whisper-medium.
+    return any(p.is_dir() for p in Path(cache_dir).glob(f"models--*--faster-whisper-{size}"))
+
+
 def prefetch_whisper(model: str, cache_dir: Path) -> bool:
     """Download the Whisper model from Hugging Face ahead of the first transcription.
 

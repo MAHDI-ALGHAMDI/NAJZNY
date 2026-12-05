@@ -82,3 +82,31 @@ def test_choosing_another_whisper_size_loads_it(env):
     changed = replace(settings, models=replace(settings.models, whisper_model=other))
     second = tasks.shared_transcriber(changed)
     assert second is not first and second.settings.models.whisper_model == other
+
+
+def test_download_models_gets_only_what_is_missing(env, monkeypatch):
+    from najizni import doctor
+    from najizni.jobs import Job
+
+    settings, _, _ = env
+    fetched, pulled = [], []
+    monkeypatch.setattr(doctor, "whisper_downloaded", lambda size, folder: False)
+    monkeypatch.setattr(doctor, "prefetch_whisper", lambda size, folder: fetched.append(size) or True)
+    monkeypatch.setattr(doctor, "ollama_models", lambda url: ["bge-m3:latest"])
+
+    def pull(url, model, on_progress=None, should_stop=None):
+        on_progress(5, 10)
+        pulled.append(model)
+        return True
+    monkeypatch.setattr(doctor, "pull_ollama", pull)
+    job = Job(1, "models", "download", "setup", tasks.download_models(settings))
+    seen = []
+    job.progress = lambda d, t: seen.append(round(d / t, 2))
+    assert job.run(job) == [settings.models.whisper_model, settings.models.llm_model]
+    assert fetched == [settings.models.whisper_model] and pulled == [settings.models.llm_model]
+    assert 0.75 in seen and seen[-1] == 1.0  # halfway through the second of two steps
+
+    monkeypatch.setattr(doctor, "ollama_models", lambda url: None)
+    with pytest.raises(llm.LLMUnavailable, match="Ollama is not running"):
+        job.run(job)
+    assert fetched == [settings.models.whisper_model] * 2  # Whisper still came first

@@ -6,7 +6,8 @@ import pytest
 
 flet = pytest.importorskip("flet")
 
-from najizni import config, llm, tasks
+from najizni import config, doctor, llm, tasks
+from najizni.prefs import Prefs, load_prefs, save_prefs
 from najizni.ui import app as ui_app
 from najizni.ui import screens
 from najizni.ui.i18n import STRINGS, Text
@@ -40,23 +41,33 @@ class FakePage:
 
 
 @pytest.fixture
-def app(tmp_path, monkeypatch):
+def fresh(tmp_path, monkeypatch):
+    """A first start: nothing saved yet."""
     monkeypatch.setenv("NAJIZNI_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(ui_app.NajizniApp, "_refresher", lambda self: None)
+    monkeypatch.setattr(doctor, "run_checks", lambda s, hw: [doctor.Check("Python", True, "3.12")])
+    monkeypatch.setattr(llm, "list_models", lambda s: None)  # Ollama not running
+    return tmp_path / "home"
+
+
+@pytest.fixture
+def app(fresh):
+    save_prefs(Prefs(setup_done=True), fresh)  # past the first-run screen
     return ui_app.NajizniApp(FakePage())
 
 
 def texts(control) -> str:
     """Every piece of text in a control tree, to look for what the screen shows."""
-    found, stack = [], [control]
+    found, stack, seen = [], [control], set()
     while stack:
         c = stack.pop()
         if isinstance(c, (list, tuple)):
             stack.extend(c)
             continue
-        if not isinstance(c, flet.Control):
+        if not isinstance(c, flet.Control) or id(c) in seen:
             continue
-        for name in ("value", "text", "label", "tooltip"):
+        seen.add(id(c))
+        for name in ("value", "text", "label", "tooltip", "content"):
             v = getattr(c, name, None)
             if isinstance(v, str):
                 found.append(v)
@@ -256,7 +267,6 @@ def test_choosing_the_whisper_size(app, language):
     app.set_model_pref("whisper", "large-v3-turbo")
     assert app.settings.models.whisper_model == "large-v3-turbo"
     assert "large-v3-turbo" in texts(app.main_slot.content)
-    from najizni.prefs import load_prefs
     assert load_prefs(app.settings.data_dir).whisper == "large-v3-turbo"  # kept after a restart
 
 
@@ -268,3 +278,53 @@ def test_library_shows_the_whisper_size(app, tmp_path):
     app.go("library")
     app.open_item(item.id)
     assert "Transcribed with medium" in texts(app.main_slot.content)
+
+
+# ----- first-run setup -----
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_first_start_shows_setup(fresh, language):
+    save_prefs(Prefs(language=language), fresh)
+    app = ui_app.NajizniApp(FakePage())
+    assert app.view == "setup" and not app.sidebar_slot.visible
+    shown = texts(app.main_slot.content)
+    assert app.t("welcome") in shown and app.t("download_models") in shown
+    assert app.t("ollama_down") in shown  # the checks ran: Ollama is not running
+    assert app.checks and not app.checking
+
+    app.finish_setup()
+    assert app.view == "transcribe" and app.sidebar_slot.visible
+    again = ui_app.NajizniApp(FakePage())
+    assert again.view == "transcribe"  # only once
+
+
+def test_setup_shows_ready_models_and_downloads_the_rest(fresh, monkeypatch):
+    monkeypatch.setattr(llm, "list_models", lambda s: ["qwen2.5:7b", "bge-m3:latest"])
+    app = ui_app.NajizniApp(FakePage())
+    shown = texts(app.main_slot.content)
+    assert shown.splitlines().count(app.t("model_ready")) == 2  # Ollama's; Whisper not yet
+    assert app.t("download_models") in shown
+
+    ran = []
+    monkeypatch.setattr(tasks, "download_models", lambda s: lambda job: ran.append(1) or ["medium"])
+    monkeypatch.setattr(doctor, "whisper_downloaded", lambda size, folder: True)
+    app.download_models()
+    app.jobs.wait()
+    assert ran == [1] and app.whisper_ready  # checked again after the download
+    shown = texts(app.main_slot.content)
+    assert shown.splitlines().count(app.t("model_ready")) == 3
+    assert app.t("download_models") not in shown
+
+
+def test_setup_with_another_local_app(fresh):
+    save_prefs(Prefs(llm_engine="local_app"), fresh)
+    app = ui_app.NajizniApp(FakePage())
+    shown = texts(app.main_slot.content)
+    assert "LM Studio downloads its own models" in shown and app.t("connect") in shown
+
+
+def test_setup_can_be_opened_again_from_settings(app):
+    app.go("settings")
+    assert app.t("setup_again") in texts(app.main_slot.content)
+    app.open_setup()
+    assert app.view == "setup"

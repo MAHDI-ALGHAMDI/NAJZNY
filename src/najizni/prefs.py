@@ -43,6 +43,7 @@ class Prefs:
     llm_model: str = ""
     embed_model: str = ""
     whisper: str = "auto"  # auto, fast, balanced, best, or an exact size
+    setup_done: bool = False  # the first-run screen was finished or skipped
 
     def clean(self) -> Prefs:
         """Replace anything unknown (an old or hand-edited file) with the default."""
@@ -59,6 +60,8 @@ class Prefs:
             self.parallel_jobs = 2
         self.parallel_jobs = min(MAX_PARALLEL, max(1, self.parallel_jobs))
         self._clean_models()
+        if not isinstance(self.setup_done, bool):
+            self.setup_done = False
         return self
 
     def _clean_models(self) -> None:

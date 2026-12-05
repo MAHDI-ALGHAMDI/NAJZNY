@@ -47,3 +47,11 @@ def test_bad_model_choices_fall_back(tmp_path):
     p = load_prefs(tmp_path)
     assert (p.llm_engine, p.whisper, p.llm_model) == ("ollama", "auto", "")
     assert p.llm_url == ""  # online addresses are never kept
+
+
+def test_setup_done_is_remembered(tmp_path):
+    assert load_prefs(tmp_path).setup_done is False
+    save_prefs(Prefs(setup_done=True), tmp_path)
+    assert load_prefs(tmp_path).setup_done is True
+    (tmp_path / "prefs.json").write_text(json.dumps({"setup_done": "yes"}), encoding="utf-8")
+    assert load_prefs(tmp_path).setup_done is False

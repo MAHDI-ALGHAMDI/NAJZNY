@@ -107,4 +107,12 @@ A change applies to the next job; jobs already running keep their models. The fo
 In Arabic, sizes use Arabic units (*1.6 غيغابايت*), so the number and unit read in order inside right-to-left text.
 
 ### First-run setup
-Shown once: checks Python, audio decoding and Ollama, detects RAM/GPU, suggests model sizes, then downloads models with a progress bar and shows where they are stored. Each missing piece has a help link for the user's OS.
+Shown on the first start, without the sidebar, until **Continue** is pressed (`prefs.setup_done`). From top to bottom:
+
+- Logo A, "Welcome to Najizni", and the interface-language switch.
+- **This computer:** system, RAM and GPU, and the models chosen for it, with a note that they can be changed in Settings › AI models.
+- **Checks:** the setup checks (Python, RAM, audio decoding, the model program), run in the background, with *Check again*.
+- **Models:** the Whisper size (with its download size), the chat model and the embedding model, each *ready* or *not downloaded*. **Download models** runs one background job: Whisper first, then the Ollama models through Ollama's own API, with real byte progress, pause and resume. If Ollama is not running, a red line says how to fix it. With another local app (LM Studio...), the screen says to load the models there and offers *Connect*. The folder where Whisper models are kept is shown.
+- **Continue**, with a note that missing models can be downloaded later.
+
+Settings › Data folder has *Run first-time setup again*; `najizni-app --setup` opens it too. File paths are shown left to right inside Arabic text (a left-to-right mark in front), so their slashes stay in place.

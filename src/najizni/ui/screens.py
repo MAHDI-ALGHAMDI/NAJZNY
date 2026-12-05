@@ -6,12 +6,13 @@ import json
 
 import flet as ft
 
-from .. import config, llm, tasks
+from .. import config, doctor, llm, tasks
 from ..content import label_in
 from ..exam import load_exam
 from ..jobs import RUNNING, WAITING
 from ..library import UNSORTED
 from ..prefs import STEPS
+from .logo import mark
 from .theme import ACCENTS
 from .widgets import (
     card,
@@ -398,8 +399,10 @@ def settings(app) -> ft.Control:
     ], spacing=6)
     storage = card(
         p, title(p, t("data_folder")),
-        ft.Text(str(app.settings.data_dir), color=p.text, selectable=True),
-        ft.Row([secondary(p, t("setup_check"), ft.Icons.REFRESH, lambda e: app.run_setup_check())]),
+        _path_text(app, app.settings.data_dir),
+        ft.Row([secondary(p, t("setup_check"), ft.Icons.REFRESH, lambda e: app.run_setup_check()),
+                ft.TextButton(t("setup_again"), icon=ft.Icons.RESTART_ALT,
+                              on_click=lambda e: app.open_setup())], wrap=True),
         checks,
     )
     return _page(header(p, t("settings"), t("settings_sub")), _language_model_card(app),
@@ -498,6 +501,105 @@ def _whisper_card(app) -> ft.Control:
             width=460))
     rows.append(muted(p, t("whisper_note")))
     return card(p, *rows)
+
+
+def _path_text(app, path, size: int = 14, color: str | None = None) -> ft.Control:
+    """A file path, kept left to right inside Arabic text.
+
+    A path starts with "/" on macOS and Linux; in right-to-left text that
+    slash would jump to the other end. The left-to-right mark (U+200E) in
+    front keeps it in place.
+    """
+    return ft.Text("\u200e" + str(path), size=size, color=color or app.p.text, selectable=True)
+
+
+# ----- First-run setup -----
+
+def _check_rows(app) -> list[ft.Control]:
+    p, t = app.p, app.t
+    if app.checking and not app.checks:
+        return [muted(p, t("checking"), 14)]
+    return [
+        ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE if c.ok else ft.Icons.ERROR_OUTLINE, size=18,
+                        color=p.accent if c.ok else (p.danger if c.required else p.muted)),
+                ft.Text(f"{c.name}: {c.detail}" + (f" — {c.fix}" if c.fix and not c.ok else ""),
+                        color=p.text, size=14, expand=True, selectable=True)])
+        for c in app.checks
+    ]
+
+
+def _model_row(app, label: str, ready: bool) -> ft.Control:
+    p, t = app.p, app.t
+    return ft.Row([
+        ft.Icon(ft.Icons.CHECK_CIRCLE if ready else ft.Icons.DOWNLOAD_OUTLINED, size=18,
+                color=p.accent if ready else p.muted),
+        ft.Text(label, color=p.text, size=14, expand=True),
+        pill(p, t("model_ready") if ready else t("model_missing"), on=ready),
+    ], spacing=10)
+
+
+def setup(app) -> ft.Control:
+    """Shown on the first start: this computer, the checks, and the model downloads."""
+    p, t, st = app.p, app.t, app.settings
+    hw, m = app.hardware(), st.models
+    gpu = t("gpu_nvidia") if hw.nvidia_gpu else t("gpu_apple") if hw.apple_silicon else t("gpu_none")
+    os_name = {"Darwin": "macOS"}.get(hw.os_name, hw.os_name)
+    computer = card(
+        p, title(p, t("this_computer")),
+        ft.Text(t("computer_line", os=os_name, ram=f"{hw.ram_gb:g} {t('unit_GB')}", gpu=gpu),
+                color=p.text, size=15),
+        ft.Text(t("chosen_models", whisper=m.whisper_model, llm=m.llm_model or t("first_loaded"),
+                  embed=m.embed_model or t("first_loaded")), color=p.text, size=15),
+        muted(p, t("change_later")),
+    )
+    checks = card(
+        p, ft.Row([title(p, t("checks")),
+                   secondary(p, t("check_again"), ft.Icons.REFRESH, lambda e: app.run_setup_check())],
+                  alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        *_check_rows(app),
+    )
+
+    downloading = [j for j in app.jobs.jobs if j.task == "download" and j.state in (RUNNING, WAITING)]
+    rows: list[ft.Control] = [title(p, t("models_needed"))]
+    size = m.whisper_model
+    download = _download(t, config.WHISPER_SIZES.get(size, ("?", "", ""))[0])
+    rows.append(_model_row(app, t("whisper_label", size=f"{size} ({download})"), app.whisper_ready))
+    missing = not app.whisper_ready
+    if st.llm_engine == "ollama":
+        installed = app.installed_models
+        for key, name in (("llm_label", m.llm_model), ("embed_label", m.embed_model)):
+            ready = installed is not None and doctor.has_model(installed, name)
+            missing = missing or not ready
+            rows.append(_model_row(app, t(key, name=name), ready))
+        if installed is None and app.checks and not app.checking:
+            rows.append(ft.Text(t("ollama_down"), color=p.danger, size=14))
+    else:
+        rows.append(muted(p, t("app_models_note", name=st.engine_name), 14))
+        rows.append(ft.Row([secondary(p, t("connect"), ft.Icons.LINK, lambda e: app.connect_models())]))
+        key, values = app.model_status
+        if key:
+            rows.append(ft.Text(t(key, **values), size=14,
+                                color=p.danger if key in ("not_running", "not_local") else p.muted))
+    # The path on its own line: inside Arabic text its slashes would be reordered.
+    rows += [muted(p, t("download_note")),
+             _path_text(app, st.data_dir / "models", size=13, color=p.muted)]
+    if missing and not downloading:
+        rows.append(ft.Row([primary(p, t("download_models"), ft.Icons.DOWNLOAD,
+                                    lambda e: app.download_models())]))
+    models = card(p, *rows)
+    jobs = [jobs_card(app, "download")] if any(j.task == "download" for j in app.jobs.jobs) else []
+
+    head = ft.Row([mark(p.accent, p.on_accent, None, size=56),
+                   ft.Column([ft.Text(t("welcome"), size=28, weight=ft.FontWeight.BOLD, color=p.text),
+                              ft.Text(t("welcome_sub"), size=15, color=p.muted)],
+                             spacing=4, tight=True, expand=True)], spacing=18)
+    language = segmented(p, [("en", "English"), ("ar", "العربية")], app.prefs.language,
+                         lambda e: app.set_pref("language", e.control.selected[0]))
+    finish = ft.Row([primary(p, t("continue"), ft.Icons.ARROW_FORWARD, lambda e: app.finish_setup()),
+                     ft.Container(muted(p, t("skip_note")), expand=True)], spacing=16)
+    column = _page(head, ft.Row([language]), computer, checks, models, *jobs, finish)
+    return ft.Row([ft.Container(column, width=820, expand=False)],
+                  alignment=ft.MainAxisAlignment.CENTER, expand=True)
 
 
 def read_transcript_text(item) -> str:

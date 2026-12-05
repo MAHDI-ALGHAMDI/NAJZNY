@@ -2,6 +2,8 @@ import io
 import json
 import urllib.error
 
+import pytest
+
 from najizni import config, doctor
 from najizni.config import Hardware
 
@@ -79,3 +81,54 @@ def test_online_address_fails_the_check(monkeypatch):
     monkeypatch.setattr(doctor, "app_models", lambda url: 1 / 0)  # must not be called
     [c] = doctor.check_llm_program(s)
     assert not c.ok and "not a local address" in c.detail
+
+
+class Stream(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def pull_stream(*messages):
+    return Stream(b"\n".join(json.dumps(m).encode() for m in messages) + b"\n")
+
+
+def test_pull_ollama_reports_bytes(monkeypatch):
+    sent = []
+
+    def urlopen(req, timeout):
+        sent.append(json.loads(req.data))
+        return pull_stream(
+            {"status": "pulling manifest"},
+            {"status": "pulling", "digest": "a", "total": 100, "completed": 50},
+            {"status": "pulling", "digest": "b", "total": 300, "completed": 0},
+            {"status": "pulling", "digest": "a", "total": 100, "completed": 100},
+            {"status": "pulling", "digest": "b", "total": 300, "completed": 300},
+            {"status": "success"})
+    monkeypatch.setattr(doctor.urllib.request, "urlopen", urlopen)
+    progress = []
+    assert doctor.pull_ollama("http://localhost:11434", "bge-m3",
+                              on_progress=lambda d, t: progress.append((d, t)))
+    assert sent == [{"model": "bge-m3", "stream": True}]
+    assert progress[-1] == (400, 400) and progress[0] == (50, 100)
+
+
+def test_pull_ollama_errors_and_stops(monkeypatch):
+    monkeypatch.setattr(doctor.urllib.request, "urlopen",
+                        lambda req, timeout: pull_stream({"error": "pull model manifest: file does not exist"}))
+    with pytest.raises(RuntimeError, match="file does not exist"):
+        doctor.pull_ollama("http://localhost:11434", "nope")
+    monkeypatch.setattr(doctor.urllib.request, "urlopen", lambda req, timeout: pull_stream(
+        {"status": "pulling", "digest": "a", "total": 100, "completed": 1}))
+    assert doctor.pull_ollama("http://localhost:11434", "x", should_stop=lambda: True) is False
+    with pytest.raises(RuntimeError, match="not a local address"):
+        doctor.pull_ollama("https://example.com", "x")
+
+
+def test_whisper_downloaded(tmp_path):
+    assert not doctor.whisper_downloaded("medium", tmp_path)
+    (tmp_path / "models--Systran--faster-whisper-medium").mkdir()
+    assert doctor.whisper_downloaded("medium", tmp_path)
+    assert not doctor.whisper_downloaded("large-v3", tmp_path)
