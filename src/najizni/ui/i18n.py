@@ -107,8 +107,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "najizni_models": "Najizni models",
         "download_note": "Several GB in all, so the first download takes a while. "
                          "Ollama keeps its own models; Whisper is saved in this folder:",
-        "ollama_down": "Ollama is not running. Install it from ollama.com and open it, "
+        "ollama_down": "Ollama is not running. Get it, install it and open it, "
                        "then press Check again.",
+        "get_ollama": "Get Ollama", "version_line": "Najizni {version}",
         "app_models_note": "{name} downloads its own models: load a chat model and an embedding "
                            "model there, then press Connect.",
         "continue": "Continue",
@@ -220,7 +221,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "najizni_models": "نماذج نجزني",
         "download_note": "عدة غيغابايتات إجمالًا، لذا يستغرق التنزيل الأول بعض الوقت. "
                          "يحتفظ Ollama بنماذجه بنفسه، ويُحفظ Whisper في هذا المجلد:",
-        "ollama_down": "Ollama لا يعمل. ثبّته من ollama.com وافتحه، ثم اضغط افحص مجددًا.",
+        "ollama_down": "Ollama لا يعمل. نزّله وثبّته وافتحه، ثم اضغط افحص مجددًا.",
+        "get_ollama": "تنزيل Ollama", "version_line": "نجزني {version}",
         "app_models_note": "{name} ينزّل نماذجه بنفسه: حمّل فيه نموذج محادثة ونموذج تضمين، "
                            "ثم اضغط اتصال.",
         "continue": "متابعة",

@@ -4,6 +4,7 @@
     najizni-app --web        # open it in the browser instead (for development)
     najizni-app --demo       # sample files and running jobs, to try the interface
     najizni-app --setup      # the first-run setup screen again
+    najizni-app --self-test  # check the installed app's parts, without a window
 
 The screen is rebuilt from the app's state after every action. While jobs
 run, only the sidebar (logo ring, badges) and the visible screen are
@@ -13,6 +14,7 @@ refreshed, at most a few times per second.
 from __future__ import annotations
 
 import argparse
+import logging
 import threading
 import time
 from dataclasses import replace
@@ -20,7 +22,7 @@ from pathlib import Path
 
 import flet as ft
 
-from .. import config, doctor, llm, media, tasks
+from .. import config, doctor, llm, media, runtime, tasks
 from ..jobs import Job, JobManager
 from ..library import Library, LibraryError
 from ..prefs import load_prefs, save_prefs
@@ -37,6 +39,8 @@ ICONS = {
     "library": ft.Icons.FOLDER_OUTLINED, "settings": ft.Icons.TUNE,
 }
 REFRESH_SECONDS = 0.3
+OLLAMA_DOWNLOAD = "https://ollama.com/download"
+log = logging.getLogger(__name__)
 
 
 class NajizniApp:
@@ -522,6 +526,10 @@ class NajizniApp:
         self.render()
         return job
 
+    async def get_ollama(self) -> None:
+        """Open Ollama's download page; Check again notices it once it runs."""
+        await ft.UrlLauncher().launch_url(OLLAMA_DOWNLOAD)
+
     def finish_setup(self) -> None:
         self.prefs.setup_done = True
         save_prefs(self.prefs, self.settings.data_dir)
@@ -608,7 +616,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--demo", action="store_true", help="sample files and jobs")
     parser.add_argument("--setup", action="store_true", help="open the first-run setup screen")
+    parser.add_argument("--self-test", nargs="?", const="", metavar="REPORT", type=str,
+                        help="check that the app's parts load, write the result to REPORT, "
+                        "and exit without opening a window")
     args = parser.parse_args(argv)
+
+    if args.self_test is not None:
+        raise SystemExit(runtime.write_self_test(Path(args.self_test) if args.self_test else None))
+    runtime.setup_logging()  # only in the installed app, which has no terminal
 
     def start(page: ft.Page) -> None:
         app = NajizniApp(page)
@@ -620,8 +635,12 @@ def main(argv: list[str] | None = None) -> None:
         if args.setup and app.view != "setup":
             app.open_setup()
 
-    ft.run(start, assets_dir=str(ASSETS), no_cdn=True, port=args.port,
-           view=ft.AppView.WEB_BROWSER if args.web else ft.AppView.FLET_APP)
+    try:
+        ft.run(start, assets_dir=str(ASSETS), no_cdn=True, port=args.port,
+               view=ft.AppView.WEB_BROWSER if args.web else ft.AppView.FLET_APP)
+    except Exception:
+        log.exception("Najizni stopped with an error")
+        raise
 
 
 if __name__ == "__main__":

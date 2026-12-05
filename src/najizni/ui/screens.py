@@ -6,7 +6,7 @@ import json
 
 import flet as ft
 
-from .. import config, doctor, llm, tasks
+from .. import __version__, config, doctor, llm, tasks
 from ..content import label_in
 from ..exam import load_exam
 from ..jobs import RUNNING, WAITING
@@ -404,6 +404,7 @@ def settings(app) -> ft.Control:
                 ft.TextButton(t("setup_again"), icon=ft.Icons.RESTART_ALT,
                               on_click=lambda e: app.open_setup())], wrap=True),
         checks,
+        muted(p, t("version_line", version=__version__), 13),
     )
     return _page(header(p, t("settings"), t("settings_sub")), _language_model_card(app),
                  _whisper_card(app), workflow, appearance, storage)
@@ -573,6 +574,11 @@ def setup(app) -> ft.Control:
             rows.append(_model_row(app, t(key, name=name), ready))
         if installed is None and app.checks and not app.checking:
             rows.append(ft.Text(t("ollama_down"), color=p.danger, size=14))
+            rows.append(ft.Row([
+                primary(p, t("get_ollama"), ft.Icons.OPEN_IN_NEW,
+                        lambda e: app.page.run_task(app.get_ollama)),
+                secondary(p, t("check_again"), ft.Icons.REFRESH, lambda e: app.run_setup_check()),
+            ], wrap=True))
     else:
         rows.append(muted(p, t("app_models_note", name=st.engine_name), 14))
         rows.append(ft.Row([secondary(p, t("connect"), ft.Icons.LINK, lambda e: app.connect_models())]))

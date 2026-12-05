@@ -330,3 +330,64 @@ def test_setup_can_be_opened_again_from_settings(app):
     assert app.t("setup_again") in texts(app.main_slot.content)
     app.open_setup()
     assert app.view == "setup"
+
+
+def _controls(control):
+    stack, seen = [control], set()
+    while stack:
+        c = stack.pop()
+        if isinstance(c, (list, tuple)):
+            stack.extend(c)
+            continue
+        if not isinstance(c, flet.Control) or id(c) in seen:
+            continue
+        seen.add(id(c))
+        yield c
+        for name in ("content", "controls", "actions", "title"):
+            v = getattr(c, name, None)
+            if v is not None:
+                stack.append(v)
+
+
+def _button(control, label):
+    return next(c for c in _controls(control)
+                if getattr(c, "on_click", None) and label in texts(c))
+
+
+@pytest.mark.parametrize("language", ["en", "ar"])
+def test_setup_offers_ollama_when_it_is_missing(fresh, monkeypatch, language):
+    save_prefs(Prefs(language=language), fresh)
+    app = ui_app.NajizniApp(FakePage())
+    tasks_run = []
+    app.page.run_task = lambda fn, *args: tasks_run.append(fn)
+    _button(app.main_slot.content, app.t("get_ollama")).on_click(None)
+    assert tasks_run == [app.get_ollama]
+
+    # Once Ollama is installed and running, Check again notices it.
+    monkeypatch.setattr(llm, "list_models", lambda s: [s.models.llm_model, s.models.embed_model])
+    buttons = [c for c in _controls(app.main_slot.content)
+               if getattr(c, "on_click", None) and app.t("check_again") in texts(c)]
+    buttons[-1].on_click(None)
+    shown = texts(app.main_slot.content)
+    assert app.t("ollama_down") not in shown and app.t("get_ollama") not in shown
+
+
+def test_get_ollama_opens_the_download_page(app, monkeypatch):
+    import asyncio
+
+    opened = []
+
+    class FakeLauncher:
+        async def launch_url(self, url):
+            opened.append(url)
+
+    monkeypatch.setattr(flet, "UrlLauncher", FakeLauncher)
+    asyncio.run(app.get_ollama())
+    assert opened == ["https://ollama.com/download"]
+
+
+def test_settings_show_the_version(app):
+    from najizni import __version__
+
+    app.go("settings")
+    assert f"Najizni {__version__}" in texts(app.main_slot.content)

@@ -4,7 +4,7 @@
 
 Najizni is a free, open-source desktop app for students and professionals. Drop in a recording, and it transcribes the speech, writes a summary, lets you ask questions about the content, and builds an exam so you can test yourself. Your recordings never leave your device.
 
-> **Status: early development.** Everything below works from source, but it has not yet been tested end to end with real models on every system, and there are no installers yet. See the [roadmap](#roadmap).
+> **Status: early development.** Installers for Windows and Apple Silicon Macs are being tested, and Najizni has not yet been tested end to end with real models on every system. See the [roadmap](#roadmap).
 
 | Transcribe, with jobs running in the background | Library, sorted by subject |
 |---|---|
@@ -35,7 +35,7 @@ Najizni is a free, open-source desktop app for students and professionals. Drop 
 
 ## Supported platforms
 
-macOS, Linux, and Windows.
+macOS, Linux, and Windows. Installers: Windows 10/11 (64-bit) and Apple Silicon Macs; Linux installs from source.
 
 ## Requirements
 
@@ -44,7 +44,7 @@ macOS, Linux, and Windows.
 | RAM | 16 GB | 16 GB or more |
 | Disk | 10 GB free (models are large) | 20 GB |
 | GPU | Not required | NVIDIA GPU (Linux/Windows) or Apple Silicon makes it faster |
-| Python | 3.11+ | 3.12 |
+| Python (source install only) | 3.11+ | 3.12 |
 
 ## Long recordings
 
@@ -59,15 +59,21 @@ Speed depends on your hardware. An NVIDIA GPU is much faster than a CPU, and on 
 
 ## Installation
 
+**Windows and Apple Silicon Macs:** download the installer and follow [docs/install.md](docs/install.md). No Python or terminal is needed; the app helps you get Ollama on its first start.
+
+**Linux, or to work on the code:** install from source as below.
+
+### From source
+
 You need two things besides Najizni itself: **Python 3.11+** and a program that runs the language model locally: **Ollama** (used below), or LM Studio, llama.cpp or Jan (see [Choosing models](#choosing-models)). No separate ffmpeg install is needed: audio and video decoding comes bundled with the Python packages.
 
 > **Testing on Windows or macOS?** Follow [docs/testing-on-your-computer.md](docs/testing-on-your-computer.md): it walks through the install and a trial run that saves a report.
 
-### 1. Install Ollama
+#### 1. Install Ollama
 
 Download it from <https://ollama.com/download> (macOS, Linux, Windows), then start it.
 
-### 2. Install Najizni
+#### 2. Install Najizni
 
 ```bash
 git clone https://github.com/MAHDI-ALGHAMDI/najzny.git
@@ -80,7 +86,7 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-### 3. Check your setup
+#### 3. Check your setup
 
 ```bash
 python scripts/setup.py          # check only
@@ -91,7 +97,7 @@ This checks Python, audio decoding and Ollama, detects your RAM and GPU, and pic
 
 To choose models yourself, see [Choosing models](#choosing-models). `NAJIZNI_HOME` changes where your data is stored.
 
-### 4. Try it from the command line
+#### 4. Try it from the command line
 
 Everything the app does is also available from the command line:
 
@@ -135,7 +141,7 @@ Files without a subject go to *Unsorted*. Removing a file from the library never
 
 Results (transcript as .txt/.srt, summary as Markdown) are saved in your Najizni data folder, shown by the setup check. Press Ctrl+C at any time: running the same command again continues where it stopped.
 
-### 5. Open the desktop app
+#### 5. Open the desktop app
 
 ```bash
 najizni-app            # the app
@@ -225,7 +231,8 @@ najzny/
 ├── README.md
 ├── pyproject.toml
 ├── src/najizni/        # application code (transcription, summaries, RAG, exams, UI)
-├── scripts/            # setup and environment checks
+├── scripts/            # setup check and the real-model trial run
+├── packaging/          # builds the Windows and macOS installers
 ├── docs/               # install guides and UI design
 └── tests/              # automated tests
 ```
@@ -238,7 +245,7 @@ najzny/
 - [x] **v0.4**: exam maker
 - [x] **v0.5**: desktop UI (Arabic + English), library by subject, background jobs
 - [x] **v0.6**: choose the language model (Ollama or another local app) and the Whisper size in Settings
-- [ ] **v0.7**: test with real models on macOS, Linux and Windows; installers
+- [ ] **v0.7**: installers for Windows and Apple Silicon Macs (built, being tested); test with real models on macOS, Linux and Windows
 - [ ] **v1.0**: first stable release
 - [ ] **v2**: AI agent in the chat tab (search, summarize a section, or quiz on a topic), scanned-PDF OCR, meeting speaker labels
 

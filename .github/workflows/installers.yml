@@ -1,0 +1,129 @@
+name: Installers
+
+# Builds the Windows setup (.exe) and the macOS disk image (.dmg, Apple
+# Silicon), checks that each built app works (self-test, and on Windows a
+# silent install and uninstall), and uploads them to the run's artifacts.
+# A version tag (v0.7.0) also makes a draft release with both files.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/najizni-scaffold, main]
+    tags: ["v*"]
+    paths:
+      - "packaging/**"
+      - "src/**"
+      - "pyproject.toml"
+      - ".github/workflows/installers.yml"
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Inno Setup (6.5+, with Arabic)
+        if: runner.os == 'Windows'
+        run: choco upgrade innosetup -y --no-progress
+
+      - name: Install Najizni and the build tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . -r packaging/requirements.txt
+
+      - name: Build the app and the installer
+        id: build
+        run: python packaging/build.py
+
+      - name: Self-test the built app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "selftest.txt"
+          $p = Start-Process -FilePath "dist\Najizni\Najizni.exe" -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "Self-test failed ($($p.ExitCode))" }
+
+      - name: Install, test and uninstall the setup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = "${{ steps.build.outputs.installer }}"
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Najizni"
+          Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -Wait
+          if (-not (Test-Path "$dir\Najizni.exe")) { throw "Najizni.exe was not installed in $dir" }
+          $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Najizni.lnk"
+          if (-not (Test-Path $menu)) { throw "No Start menu entry at $menu" }
+          $report = Join-Path $env:RUNNER_TEMP "installed-selftest.txt"
+          $p = Start-Process -FilePath "$dir\Najizni.exe" -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "Self-test of the installed app failed" }
+          Start-Process -FilePath "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          # The uninstaller hands over to a copy of itself; give it time to finish.
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\Najizni.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\Najizni.exe") { throw "Uninstall left Najizni.exe behind" }
+          if (Test-Path $menu) { throw "Uninstall left the Start menu entry" }
+          "Installed, self-tested and uninstalled."
+
+      - name: Self-test the built app and the disk image (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          dist/Najizni.app/Contents/MacOS/Najizni --self-test "$RUNNER_TEMP/selftest.txt" || status=$?
+          cat "$RUNNER_TEMP/selftest.txt"
+          [ -z "$status" ] || exit "$status"
+          codesign --verify --deep --verbose=1 dist/Najizni.app
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${{ steps.build.outputs.installer }}"
+          test -L "$mount/Applications"
+          "$mount/Najizni.app/Contents/MacOS/Najizni" --self-test "$RUNNER_TEMP/dmg-selftest.txt"
+          cat "$RUNNER_TEMP/dmg-selftest.txt"
+          hdiutil detach "$mount"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Najizni-${{ runner.os }}
+          path: ${{ steps.build.outputs.installer }}
+          retention-days: 30
+          compression-level: 0  # already compressed
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Create a draft release with both installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" installers/* --draft \
+            --repo "$GITHUB_REPOSITORY" --title "Najizni ${GITHUB_REF_NAME#v}" \
+            --notes "Installers for Windows and Apple Silicon Macs. See docs/install.md."

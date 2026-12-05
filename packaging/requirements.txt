@@ -1,0 +1,4 @@
+# Tools to build the installers (python packaging/build.py), on top of the app itself.
+pyinstaller>=6.10
+flet[cli,desktop]      # flet-cli's PyInstaller hooks bundle the window program; same version as flet
+pillow>=10.0           # draws the icons

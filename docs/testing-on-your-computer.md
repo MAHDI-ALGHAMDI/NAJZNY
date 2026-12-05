@@ -103,6 +103,25 @@ The first start downloads the app window (a few seconds). Please check, and note
 
 Screenshots of anything odd help a lot.
 
+## 7. Try the installer
+
+The same app also comes as an installer, so students won't need Python. Please try it too, after the steps above. It uses the same library and models, so nothing is downloaded twice.
+
+1. Open the [Installers workflow](https://github.com/MAHDI-ALGHAMDI/NAJZNY/actions/workflows/installers.yml), click the newest run with a green check, and download **Najizni-Windows** or **Najizni-macOS** under *Artifacts*. Unzip it.
+2. Install it as [docs/install.md](install.md) says, including the one-time warning, because the app is not signed yet.
+
+Please check, and note anything that looks wrong:
+
+- [ ] The installer opens after the warning (Windows: **More info › Run anyway**; Mac: **right-click › Open**).
+- [ ] Windows: the installer offers العربية, and Najizni appears in the Start menu.
+- [ ] Najizni opens from the Start menu or Applications, with the green logo in the taskbar or Dock, and only **one** Najizni icon in the Dock.
+- [ ] The app opens without an internet connection (try it once with Wi-Fi off).
+- [ ] Quit Ollama, then **Settings › Run first-time setup again**: **Get Ollama** opens Ollama's website. Start Ollama again, then press **Check again**: the warning goes away.
+- [ ] Add a short recording, transcribe and summarize it, as in step 6.
+- [ ] Windows: uninstall from **Settings › Apps**. It asks whether to delete your files; choose **No**.
+
+If the app doesn't open, the log is in `%APPDATA%\Najizni\logs\najizni.log` (Windows) or `~/Library/Application Support/Najizni/logs/najizni.log` (Mac). Paste its last lines into the chat.
+
 ## Using LM Studio instead of Ollama
 
 1. In LM Studio, download a chat model (for example *Qwen2.5 7B Instruct*) and an embedding model (for example *bge-m3* or *nomic-embed-text*).
