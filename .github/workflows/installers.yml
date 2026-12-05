@@ -72,7 +72,13 @@ jobs:
         run: |
           $setup = "${{ steps.build.outputs.installer }}"
           $dir = Join-Path $env:LOCALAPPDATA "Programs\Najizni"
-          Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -Wait
+          # In Arabic: fails if the setup was built without its Arabic screens.
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/LANG=arabic", "/LOG=`"$env:RUNNER_TEMP\setup.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30; throw "Setup failed ($($p.ExitCode))" }
+          # Inno Setup records the language it ran in; an unknown /LANG falls back to English.
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F1D2C55-6B0E-4C55-9A7E-2D9C1E5A7B31}_is1"
+          $lang = (Get-ItemProperty -Path $key -Name "Inno Setup: Language")."Inno Setup: Language"
+          if ($lang -ne "arabic") { throw "Setup ran in '$lang', not Arabic" }
           if (-not (Test-Path "$dir\Najizni.exe")) { throw "Najizni.exe was not installed in $dir" }
           $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Najizni.lnk"
           if (-not (Test-Path $menu)) { throw "No Start menu entry at $menu" }

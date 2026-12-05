@@ -132,13 +132,18 @@ def app_executable(app: Path) -> Path:
 
 
 def find_iscc() -> str:
-    found = shutil.which("iscc") or shutil.which("ISCC")
-    if found:
-        return found
+    """Inno Setup's compiler, in its own folder (where its Languages folder is).
+
+    The install folders come first: on PATH there may be only a launcher,
+    such as Chocolatey's, with no Languages folder beside it.
+    """
     for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
                  os.environ.get("LOCALAPPDATA", "") + r"\Programs"):
         if base and Path(base, "Inno Setup 6", "ISCC.exe").is_file():
             return str(Path(base, "Inno Setup 6", "ISCC.exe"))
+    found = shutil.which("iscc") or shutil.which("ISCC")
+    if found:
+        return found
     raise SystemExit("Inno Setup 6.5+ is needed: winget install JRSoftware.InnoSetup")
 
 
@@ -149,8 +154,11 @@ def windows_installer(app: Path, icons: Path, ver: str) -> Path:
     if (Path(iscc).parent / "Languages" / "Arabic.isl").is_file():
         defines.append("/DWithArabic=1")
     else:
-        print("Warning: this Inno Setup has no Arabic.isl (6.5+ has it); "
-              "the installer will be in English only.")
+        message = (f"{iscc} has no Languages\\Arabic.isl (Inno Setup 6.5+ has it), "
+                   "so the installer would be in English only.")
+        if os.environ.get("GITHUB_ACTIONS"):
+            raise SystemExit(message)  # the published installer must offer Arabic
+        print("Warning: " + message)
     subprocess.run([iscc, "/Q", *defines, str(HERE / "windows" / "najizni.iss")], check=True)
     return DIST / f"Najizni-Setup-{ver}.exe"
 
