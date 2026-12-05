@@ -7,13 +7,19 @@ chunk being transcribed is decoded (about 38 MB for 10 minutes).
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import av
 import numpy as np
 
+log = logging.getLogger(__name__)
+
 SAMPLE_RATE = 16_000  # what Whisper expects: 16 kHz mono float32
 PREROLL_SECONDS = 1.0
+# Damaged pieces are skipped one by one; this many in a row (roughly 5 to 15
+# seconds of audio) means the rest of the file cannot be read.
+MAX_DAMAGED_IN_A_ROW = 200
 
 AUDIO_VIDEO_EXTS = {
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma",
@@ -34,6 +40,17 @@ def kind_of(path: str | Path) -> str:
     if ext in DOCUMENT_EXTS:
         return "document"
     return "unsupported"
+
+
+def _clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+def _packet_seconds(packet) -> float:
+    if packet.duration and packet.time_base:
+        return float(packet.duration * packet.time_base)
+    return 0.0
 
 
 def _open(path: str | Path):
@@ -87,31 +104,61 @@ def read_audio(path: str | Path, start: float, length: float | None) -> np.ndarr
             target = origin + max(0.0, start - PREROLL_SECONDS)
             container.seek(int(target / stream.time_base), stream=stream, backward=True)
 
-        def take(frames) -> bool:
+        def add(samples: np.ndarray) -> bool:
             nonlocal have, to_skip
-            for out in frames:
-                samples = out.to_ndarray().reshape(-1)
-                if to_skip:
-                    drop = min(to_skip, len(samples))
-                    samples = samples[drop:]
-                    to_skip -= drop
-                if samples.size:
-                    pieces.append(samples)
-                    have += samples.size
-                if want is not None and have >= want:
-                    return True
-            return False
+            if to_skip:
+                drop = min(to_skip, len(samples))
+                samples = samples[drop:]
+                to_skip -= drop
+            if samples.size:
+                pieces.append(samples)
+                have += samples.size
+            return want is not None and have >= want
+
+        def take(frames) -> bool:
+            return any(add(out.to_ndarray().reshape(-1)) for out in frames)
 
         done = False
-        for frame in container.decode(stream):
-            if to_skip is None:
-                t = float(frame.pts * frame.time_base) - origin if frame.pts is not None else 0.0
-                to_skip = max(0, round((start - t) * SAMPLE_RATE))
-            if take(resampler.resample(frame)):
-                done = True
+        damaged = in_a_row = 0
+        last_length = 0.0  # seconds in the last good packet, for damaged ones without a length
+        for packet in container.demux(stream):
+            try:
+                frames = packet.decode()
+            except av.error.FFmpegError:
+                # A damaged piece of the recording (a bad download or copy).
+                # The decoder reports it in several ways ("Invalid data
+                # found", "Operation not permitted", ...).
+                # Keep going, with silence in its place so later timestamps
+                # stay right, unless the whole file seems to be damaged.
+                damaged += 1
+                in_a_row += 1
+                if in_a_row > MAX_DAMAGED_IN_A_ROW:
+                    raise MediaError(
+                        f"{Path(path).name} is damaged and cannot be read from "
+                        f"{_clock(start + have / SAMPLE_RATE)}.") from None
+                length = _packet_seconds(packet) or last_length
+                silence = np.zeros(round(length * SAMPLE_RATE), dtype=np.int16)
+                if to_skip is not None and length and add(silence):
+                    done = True
+                    break
+                continue
+            in_a_row = 0
+            last_length = _packet_seconds(packet) or sum(
+                f.samples / f.sample_rate for f in frames if f.sample_rate) or last_length
+            for frame in frames:
+                if to_skip is None:
+                    t = float(frame.pts * frame.time_base) - origin if frame.pts is not None else 0.0
+                    to_skip = max(0, round((start - t) * SAMPLE_RATE))
+                if take(resampler.resample(frame)):
+                    done = True
+                    break
+            if done:
                 break
         if not done:
             take(resampler.resample(None))  # flush the resampler
+        if damaged:
+            log.warning("%s: skipped %d damaged audio packet(s) after %s",
+                        Path(path).name, damaged, _clock(start))
 
     if not pieces:
         return np.zeros(0, dtype=np.float32)
