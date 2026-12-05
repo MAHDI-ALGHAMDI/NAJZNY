@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "najizni"
-version = "0.7.0"
+version = "0.7.1"
 description = "Local-first app that transcribes, summarizes, chats with, and quizzes you on lectures and meetings."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -80,3 +80,63 @@ def test_app_self_test_flag_exits_without_a_window(home, tmp_path):
         app.main(["--self-test", str(tmp_path / "r.txt")])
     assert stop.value.code == 0
     assert "All checks passed." in (tmp_path / "r.txt").read_text(encoding="utf-8")
+
+
+# ----- Windows app control -----
+
+def _blocked() -> OSError:
+    exc = OSError(22, "An Application Control policy has blocked this file")
+    exc.winerror = 4551
+    return exc
+
+
+def test_recognises_a_file_blocked_by_windows():
+    assert runtime.blocked_by_windows(_blocked())
+    try:
+        try:
+            raise _blocked()
+        except OSError as inner:
+            raise RuntimeError("the window did not start") from inner
+    except RuntimeError as outer:
+        assert runtime.blocked_by_windows(outer)  # found through the cause
+    assert not runtime.blocked_by_windows(OSError(2, "No such file"))
+    assert not runtime.blocked_by_windows(ValueError("x"))
+    assert not runtime.blocked_by_windows(None)
+
+
+def test_blocked_message_is_shown_in_both_languages(home):
+    shown = []
+    assert runtime.show_blocked_message(lambda *args: shown.append(args) or 1)
+    (_, text, title, _flags), = shown
+    assert title == "Najizni"
+    assert "Smart App Control" in text and "منع ويندوز" in text
+    assert runtime.INSTALL_HELP in text and str(runtime.log_path()) in text
+
+
+def test_blocked_message_needs_windows_or_a_box(home, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert not runtime.show_blocked_message()
+
+    def broken(*args):
+        raise OSError("no desktop")
+
+    assert not runtime.show_blocked_message(broken)
+
+
+def test_app_shows_the_message_instead_of_a_traceback(home, monkeypatch):
+    from najizni.ui import app
+
+    def blocked_run(*args, **kwargs):
+        raise _blocked()
+
+    shown = []
+    monkeypatch.setattr(app.ft, "run", blocked_run)
+    monkeypatch.setattr(runtime, "show_blocked_message", lambda: shown.append(1) or True)
+    with pytest.raises(SystemExit) as stop:
+        app.main([])
+    assert stop.value.code == 1 and shown == [1]
+
+    # Other errors are not hidden.
+    monkeypatch.setattr(app.ft, "run", lambda *a, **k: (_ for _ in ()).throw(ValueError("bug")))
+    with pytest.raises(ValueError):
+        app.main([])

@@ -245,7 +245,7 @@ najzny/
 - [x] **v0.4**: exam maker
 - [x] **v0.5**: desktop UI (Arabic + English), library by subject, background jobs
 - [x] **v0.6**: choose the language model (Ollama or another local app) and the Whisper size in Settings
-- [ ] **v0.7**: installers for Windows and Apple Silicon Macs (built, being tested); test with real models on macOS, Linux and Windows
+- [ ] **v0.7**: installers for Windows and Apple Silicon Macs (built, being tested; 0.7.1 fixes the Windows window being blocked by Smart App Control); test with real models on macOS, Linux and Windows
 - [ ] **v1.0**: first stable release
 - [ ] **v2**: AI agent in the chat tab (search, summarize a section, or quiz on a topic), scanned-PDF OCR, meeting speaker labels
 
