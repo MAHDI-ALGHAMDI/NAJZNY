@@ -299,7 +299,9 @@ def test_first_start_shows_setup(fresh, language):
 
 
 def test_setup_shows_ready_models_and_downloads_the_rest(fresh, monkeypatch):
-    monkeypatch.setattr(llm, "list_models", lambda s: ["qwen2.5:7b", "bge-m3:latest"])
+    # The chosen models depend on the computer's RAM, so report whichever were chosen.
+    monkeypatch.setattr(llm, "list_models",
+                        lambda s: [s.models.llm_model, f"{s.models.embed_model}:latest"])
     app = ui_app.NajizniApp(FakePage())
     shown = texts(app.main_slot.content)
     assert shown.splitlines().count(app.t("model_ready")) == 2  # Ollama's; Whisper not yet
