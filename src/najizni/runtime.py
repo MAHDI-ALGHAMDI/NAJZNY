@@ -7,6 +7,9 @@
   downloads) would crash writing to them; they write to the log instead.
 * `self_test()`: checks that the native parts of a built app load and work,
   without opening a window. The installer build runs it on every system.
+* `blocked_by_windows()` / `show_blocked_message()`: when Windows' app
+  control (Smart App Control) refuses to start part of the app, say so in
+  a message box instead of a raw traceback.
 """
 
 from __future__ import annotations
@@ -97,6 +100,58 @@ def _version() -> str:
     from . import __version__
 
     return __version__
+
+
+# ----- Windows app control -----
+
+# 4551: "An Application Control policy has blocked this file" (Smart App
+# Control, App Control for Business); 1260: blocked by a group policy.
+BLOCKED_WINERRORS = frozenset({4551, 1260})
+INSTALL_HELP = ("https://github.com/MAHDI-ALGHAMDI/NAJZNY/blob/main/docs/install.md"
+                "#windows-blocked-najizni")
+
+
+def blocked_by_windows(exc: BaseException | None) -> bool:
+    """True if Windows' app control refused to start a program or library."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, OSError) and getattr(exc, "winerror", None) in BLOCKED_WINERRORS:
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def blocked_message() -> str:
+    return (
+        "Windows blocked part of Najizni from starting (Smart App Control, or another "
+        "app control rule on this computer). This version of Najizni is not signed yet.\n\n"
+        f"See \"Windows blocked Najizni\" in the install guide:\n{INSTALL_HELP}\n\n"
+        f"Log: {log_path()}\n\n"
+        "منع ويندوز جزءًا من نجزني من التشغيل (التحكم الذكي في التطبيقات، أو قاعدة أخرى "
+        "على هذا الجهاز). هذا الإصدار من نجزني غير موقّع بعد. راجع قسم \"Windows blocked "
+        "Najizni\" في دليل التثبيت على الرابط أعلاه."
+    )
+
+
+def show_blocked_message(message_box: Callable[..., int] | None = None) -> bool:
+    """Tell the user in a message box. Returns False where there is no box to show."""
+    log = logging.getLogger(__name__)
+    log.error("Windows app control blocked part of the app (see %s)", INSTALL_HELP)
+    if message_box is None:
+        if sys.platform != "win32":
+            return False
+        import ctypes
+
+        message_box = ctypes.windll.user32.MessageBoxW
+    MB_ICONERROR, MB_SETFOREGROUND, MB_TOPMOST = 0x10, 0x10000, 0x40000
+    try:
+        message_box(None, blocked_message(), "Najizni",
+                    MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST)
+    except Exception:  # the box is a courtesy; the log has the details
+        log.exception("Could not show the message box")
+        return False
+    return True
 
 
 # ----- self-test -----

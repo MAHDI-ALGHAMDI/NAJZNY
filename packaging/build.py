@@ -9,10 +9,11 @@ Results in dist/:
 * macOS:   dist/Najizni.app and Najizni-<version>-arm64.dmg
 * Linux:   dist/Najizni/ and a .tar.gz (to check the build; not published)
 
-Steps: draw the icons, copy the Flet window program and give it Najizni's
-name and icon, bundle it so the first start needs no internet, run
-PyInstaller, then make the installer (Inno Setup on Windows, hdiutil on
-macOS). Unsigned for now: see docs/install.md for the first-open warning.
+Steps: draw the icons, bundle the Flet window program so the first start
+needs no internet (on Windows unchanged, so it keeps Flet's signature; on
+macOS with Najizni's name and icon), run PyInstaller, then make the
+installer (Inno Setup on Windows, hdiutil on macOS). Najizni itself is
+unsigned for now: see docs/install.md for the first-open warning.
 """
 
 from __future__ import annotations
@@ -20,10 +21,13 @@ from __future__ import annotations
 import argparse
 import os
 import platform
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -53,10 +57,64 @@ def make_icons() -> Path:
     return out
 
 
-def prepare_window_program(icons: Path, ver: str) -> str | None:
-    """Copy the Flet client, give it Najizni's name and icon, and stage it for bundling.
+def pe_signed(data: bytes) -> bool:
+    """True if a Windows executable or DLL carries an Authenticode signature.
 
-    Returns the Windows version-resource file for Najizni.exe, if any.
+    Reads the PE header's security directory; it does not check the
+    signature itself (Windows does that when it starts the program).
+    """
+    if data[:2] != b"MZ":
+        return False
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        return False
+    magic = struct.unpack_from("<H", data, pe + 24)[0]
+    directories = pe + 24 + (96 if magic == 0x10B else 112)
+    _offset, size = struct.unpack_from("<II", data, directories + 4 * 8)
+    return size > 0
+
+
+def check_window_program_signed(archive: Path) -> None:
+    """Windows' Smart App Control blocks an unsigned window program, so it must keep Flet's signature."""
+    with zipfile.ZipFile(archive) as z:
+        exes = [n for n in z.namelist() if n.lower().endswith("/flet.exe")]
+        if not exes:
+            raise SystemExit(f"{archive.name} holds no flet.exe")
+        if not pe_signed(z.read(exes[0])):
+            raise SystemExit(f"{exes[0]} in {archive.name} is not signed: Windows would block it.")
+    print(f"{exes[0]} keeps its signature")
+
+
+def windows_version_file(ver: str) -> Path:
+    """Version details shown in Najizni.exe's Properties (a PyInstaller version file)."""
+    parts = [int(p) for p in re.findall(r"\d+", ver)[:3]]
+    nums = tuple(parts + [0] * (4 - len(parts)))
+    strings = {"CompanyName": "Najizni", "FileDescription": "Najizni", "FileVersion": ver,
+               "InternalName": "Najizni", "LegalCopyright": "MIT License",
+               "OriginalFilename": "Najizni.exe", "ProductName": "Najizni", "ProductVersion": ver}
+    table = ",\n".join(f"        StringStruct({k!r}, {v!r})" for k, v in strings.items())
+    text = f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={nums}, prodvers={nums}, mask=0x3f, flags=0x0,
+                    OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+{table}])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"""
+    path = BUILD / "version_info.txt"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def prepare_window_program(icons: Path, ver: str) -> None:
+    """Bundle the Flet window program, so the first start needs no internet.
+
+    On Windows it is bundled exactly as Flet signed it: changing its name or
+    icon removes the signature, and Smart App Control then blocks it
+    (WinError 4551). Najizni sets the window's icon and title itself.
+    On macOS it gets Najizni's name and icon and an ad-hoc signature.
     """
     import flet_cli.__pyinstaller.config as hook_config
     from flet_cli.__pyinstaller.utils import (
@@ -68,23 +126,7 @@ def prepare_window_program(icons: Path, ver: str) -> str | None:
     temp = copy_flet_bin()  # downloads the client on the first build
     if temp is None:
         raise SystemExit("Could not get the Flet window program.")
-    version_file = None
-    if IS_WIN:
-        from flet_cli.__pyinstaller.win_utils import (
-            remove_signature,
-            update_flet_view_icon,
-            update_flet_view_version_info,
-        )
-
-        client = os.path.join(temp, "flet")
-        exe = os.path.join(client, "flet.exe")
-        remove_signature(exe)  # patching invalidates Flet's signature anyway
-        update_flet_view_icon(exe, str(icons / "najizni.ico"))
-        version_file = update_flet_view_version_info(
-            exe_path=exe, product_name="Najizni", file_description="Najizni",
-            product_version=ver, file_version=ver, company_name="Najizni",
-            copyright="MIT License")
-    elif IS_MAC:
+    if IS_MAC:
         from flet_cli.__pyinstaller.macos_utils import (
             sign_app_bundle,
             update_flet_view_icon,
@@ -106,17 +148,23 @@ def prepare_window_program(icons: Path, ver: str) -> str | None:
     hook_config.client_files = stage_client_archive(
         client, os.path.basename(client), archive, str(BUILD / "flet-client"))
     print("Bundling", ", ".join(Path(f).name for f in hook_config.client_files))
+    if IS_WIN:
+        check_window_program_signed(BUILD / "flet-client" / archive)
     shutil.rmtree(temp, ignore_errors=True)
-    return version_file
 
 
-def run_pyinstaller(icons: Path, ver: str, version_file: str | None) -> Path:
+def window_icon(icons: Path) -> None:
+    """The window's icon on Windows (the taskbar shows it), bundled with the app's assets."""
+    shutil.copyfile(icons / "najizni.ico", ROOT / "src" / "najizni" / "ui" / "assets" / "najizni.ico")
+
+
+def run_pyinstaller(icons: Path, ver: str, version_file: Path | None) -> Path:
     import PyInstaller.__main__
 
     os.environ["NAJIZNI_ICON_DIR"] = str(icons)
     os.environ["NAJIZNI_VERSION"] = ver
     if version_file:
-        os.environ["NAJIZNI_VERSION_FILE"] = version_file
+        os.environ["NAJIZNI_VERSION_FILE"] = str(version_file)
     PyInstaller.__main__.run([str(HERE / "najizni.spec"), "--noconfirm", "--clean",
                               "--distpath", str(DIST), "--workpath", str(BUILD / "pyinstaller")])
     app = DIST / ("Najizni.app" if IS_MAC else "Najizni")
@@ -201,10 +249,11 @@ def main(argv: list[str] | None = None) -> int:
     step(f"Najizni {ver} for {platform.system()} {platform.machine()}")
     step("Icons")
     icons = make_icons()
+    window_icon(icons)
     step("Window program (Flet)")
-    version_file = prepare_window_program(icons, ver)
+    prepare_window_program(icons, ver)
     step("App (PyInstaller)")
-    app = run_pyinstaller(icons, ver, version_file)
+    app = run_pyinstaller(icons, ver, windows_version_file(ver) if IS_WIN else None)
     print(f"{app}: {size(app)}")
     print(f"Executable: {app_executable(app)}")
     if args.app_only:

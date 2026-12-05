@@ -3,7 +3,8 @@ name: Installers
 # Builds the Windows setup (.exe) and the macOS disk image (.dmg, Apple
 # Silicon), checks that each built app works (self-test, and on Windows a
 # silent install and uninstall), and uploads them to the run's artifacts.
-# A version tag (v0.7.0) also makes a draft release with both files.
+# A version tag (v0.7.1) adds both files to its release: a release made on
+# GitHub's page for that tag, or else a new draft.
 
 on:
   workflow_dispatch:
@@ -66,6 +67,20 @@ jobs:
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "Self-test failed ($($p.ExitCode))" }
 
+      - name: Window program keeps Flet's signature (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Smart App Control blocks an unsigned window program (WinError 4551).
+          $zip = Get-ChildItem -Recurse "dist\Najizni\_internal" -Filter "flet-windows.zip" | Select-Object -First 1
+          if (-not $zip) { throw "No bundled flet-windows.zip" }
+          $out = Join-Path $env:RUNNER_TEMP "flet-client"
+          Expand-Archive -Path $zip.FullName -DestinationPath $out -Force
+          $bad = Get-ChildItem -Recurse $out -Include *.exe, *.dll | Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne "Valid" }
+          $bad | ForEach-Object { "Not validly signed: $($_.Name)" }
+          if ($bad) { throw "The bundled window program has files without a valid signature" }
+          "All window program files are validly signed."
+
       - name: Install, test and uninstall the setup (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -115,7 +130,7 @@ jobs:
           compression-level: 0  # already compressed
 
   release:
-    name: Draft release
+    name: Release files
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
@@ -126,10 +141,14 @@ jobs:
         with:
           path: installers
           merge-multiple: true
-      - name: Create a draft release with both installers
+      - name: Attach both installers to the release (a new draft, or the one already made)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" installers/* --draft \
-            --repo "$GITHUB_REPOSITORY" --title "Najizni ${GITHUB_REF_NAME#v}" \
-            --notes "Installers for Windows and Apple Silicon Macs. See docs/install.md."
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" installers/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" installers/* --draft \
+              --repo "$GITHUB_REPOSITORY" --title "Najizni ${GITHUB_REF_NAME#v}" \
+              --notes "Installers for Windows and Apple Silicon Macs. See docs/install.md."
+          fi

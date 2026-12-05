@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -46,6 +47,9 @@ log = logging.getLogger(__name__)
 class NajizniApp:
     def __init__(self, page: ft.Page, settings: config.Settings | None = None):
         self.page = page
+        # Background threads redraw too; one at a time, so a redraw built from
+        # older state can't land after a newer one.
+        self._render_lock = threading.RLock()
         self.settings = settings or config.load_settings()
         self.prefs = load_prefs(self.settings.data_dir)
         self.library = Library(self.settings.data_dir / "library")
@@ -83,6 +87,10 @@ class NajizniApp:
         self.main_slot = ft.Container(expand=True)
         page.fonts = FONT_FILES
         page.title = "Najizni"
+        if sys.platform == "win32" and (ASSETS / "najizni.ico").is_file():
+            # The window program is Flet's own (signed) one, so the taskbar
+            # icon comes from here, not from its .exe.
+            page.window.icon = str(ASSETS / "najizni.ico")
         page.padding = 0
         page.on_platform_brightness_change = lambda e: self.render()
         threading.Thread(target=self._refresher, daemon=True, name="ui-refresh").start()
@@ -111,14 +119,15 @@ class NajizniApp:
     # ----- drawing -----
 
     def render(self) -> None:
-        self._apply_look()
-        self.sidebar_slot.visible = self.view != "setup"  # the first-run screen stands alone
-        self.sidebar_slot.content = self._sidebar()
-        self.main_slot.content = self._screen()
-        if not self.page.controls:
-            self.page.add(ft.Row([self.sidebar_slot, self.main_slot], spacing=0, expand=True,
-                                 vertical_alignment=ft.CrossAxisAlignment.STRETCH))
-        self.page.update()
+        with self._render_lock:
+            self._apply_look()
+            self.sidebar_slot.visible = self.view != "setup"  # the first-run screen stands alone
+            self.sidebar_slot.content = self._sidebar()
+            self.main_slot.content = self._screen()
+            if not self.page.controls:
+                self.page.add(ft.Row([self.sidebar_slot, self.main_slot], spacing=0, expand=True,
+                                     vertical_alignment=ft.CrossAxisAlignment.STRETCH))
+            self.page.update()
 
     def _screen(self) -> ft.Control:
         build = getattr(screens, self.view)
@@ -202,9 +211,10 @@ class NajizniApp:
                     self._job_states = states
                     self.render()  # a job started or ended: results may have changed
                 else:
-                    self.sidebar_slot.content = self._sidebar()
-                    self.main_slot.content = self._screen()
-                    self.page.update()
+                    with self._render_lock:
+                        self.sidebar_slot.content = self._sidebar()
+                        self.main_slot.content = self._screen()
+                        self.page.update()
             except Exception:  # noqa: BLE001 - the window may be closing
                 return
 
@@ -638,8 +648,10 @@ def main(argv: list[str] | None = None) -> None:
     try:
         ft.run(start, assets_dir=str(ASSETS), no_cdn=True, port=args.port,
                view=ft.AppView.WEB_BROWSER if args.web else ft.AppView.FLET_APP)
-    except Exception:
+    except Exception as exc:
         log.exception("Najizni stopped with an error")
+        if runtime.blocked_by_windows(exc) and runtime.show_blocked_message():
+            raise SystemExit(1) from None
         raise
 
 

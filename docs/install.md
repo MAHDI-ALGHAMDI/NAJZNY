@@ -63,6 +63,15 @@ Najizni also leaves a copy of its window program in `.flet/client` in your home 
 
 Ollama is a separate program. Uninstall it on its own if you no longer need it.
 
+## Windows blocked Najizni
+
+If Najizni says that Windows blocked part of it from starting, or nothing opens at all, it was most likely **Smart App Control**. This is a Windows 11 feature (**Windows Security › App & browser control › Smart App Control**) that only lets apps run if they are digitally signed or already well known.
+
+- **Najizni 0.7.0** changed the name and icon of its window program, which removed that program's signature, so Smart App Control blocked it. **Version 0.7.1 and later** keep the window program exactly as its makers signed it. Install the newest version over the old one.
+- Najizni itself is not signed yet. Signing is planned, so that Smart App Control trusts every part of it.
+- If it is still blocked, there is not much Najizni can do until it is signed. Turning Smart App Control off is your own decision. On some Windows versions it cannot be turned back on without reinstalling Windows, so we don't ask you to do that.
+- On a work or school computer, the rule may come from your IT department. Ask them to allow Najizni.
+
 ## Something went wrong?
 
 Open an [issue](https://github.com/MAHDI-ALGHAMDI/NAJZNY/issues) with your system, what you did, what happened, and the end of `najizni.log`. Don't include your recordings or their text.
