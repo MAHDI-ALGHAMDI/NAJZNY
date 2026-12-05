@@ -211,6 +211,21 @@ def windows_installer(app: Path, icons: Path, ver: str) -> Path:
     return DIST / f"Najizni-Setup-{ver}.exe"
 
 
+def windows_portable(app: Path, ver: str) -> Path:
+    """The app folder as a zip: unzip it anywhere and run Najizni.exe, no setup needed.
+
+    For computers where Windows blocks the setup program itself (Smart App
+    Control and Inno Setup's unsigned helper, Najizni-Setup-*.tmp).
+    """
+    out = DIST / f"Najizni-{ver}-windows-portable.zip"
+    out.unlink(missing_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for path in sorted(app.rglob("*")):
+            if path.is_file():
+                z.write(path, Path("Najizni") / path.relative_to(app))
+    return out
+
+
 def mac_dmg(app: Path, ver: str) -> Path:
     stage = BUILD / "dmg"
     shutil.rmtree(stage, ignore_errors=True)
@@ -259,8 +274,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.app_only:
         return 0
     step("Installer")
+    portable = None
     if IS_WIN:
         out = windows_installer(app, icons, ver)
+        portable = windows_portable(app, ver)
+        print(f"{portable}: {size(portable)}")
     elif IS_MAC:
         out = mac_dmg(app, ver)
     else:
@@ -269,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
             f.write(f"installer={out}\nexecutable={app_executable(app)}\n")
+            if portable:
+                f.write(f"portable={portable}\n")
     return 0
 
 

@@ -22,6 +22,17 @@ The installers are about 200–250 MB. Installed, the app takes about 600 MB, pl
 3. Choose English or العربية, then follow the steps. No administrator password is asked: Najizni installs for your user only, in `%LOCALAPPDATA%\Programs\Najizni`.
 4. Najizni is in the Start menu (and on the desktop, if you ticked that box).
 
+#### Windows, without the setup (portable)
+
+Use this if Windows blocks the setup program itself, for example with "Part of this app has been blocked" and an error about `Najizni-Setup-….tmp`.
+
+1. Download `Najizni-<version>-windows-portable.zip` (**Najizni-Windows-portable** under *Artifacts*).
+2. Right-click the zip › **Properties**. If there is an **Unblock** box at the bottom, tick it and click **OK**.
+3. Right-click the zip › **Extract All…**, and extract it to a folder of your own, such as `Documents`.
+4. Open the `Najizni` folder and double-click **Najizni.exe**. To find it again easily, right-click it › **Show more options** › **Pin to Start**.
+
+To remove it, delete the folder.
+
 ### macOS
 
 1. Double-click `Najizni-<version>-arm64.dmg`, then drag **Najizni** onto **Applications**.

@@ -108,6 +108,17 @@ jobs:
           if (Test-Path $menu) { throw "Uninstall left the Start menu entry" }
           "Installed, self-tested and uninstalled."
 
+      - name: Unzip and self-test the portable app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "portable"
+          Expand-Archive -Path "${{ steps.build.outputs.portable }}" -DestinationPath $dir -Force
+          $report = Join-Path $env:RUNNER_TEMP "portable-selftest.txt"
+          $p = Start-Process -FilePath "$dir\Najizni\Najizni.exe" -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "Self-test of the portable app failed" }
+
       - name: Self-test the built app and the disk image (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -128,6 +139,14 @@ jobs:
           path: ${{ steps.build.outputs.installer }}
           retention-days: 30
           compression-level: 0  # already compressed
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: Najizni-Windows-portable
+          path: ${{ steps.build.outputs.portable }}
+          retention-days: 30
+          compression-level: 0
 
   release:
     name: Release files
