@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import sys
@@ -106,7 +107,9 @@ Check = tuple[str, bool, str]
 def self_test() -> list[Check]:
     """Load and use each native part of the app. Every check runs, even after a failure."""
     results: list[Check] = []
-    with tempfile.TemporaryDirectory(prefix="najizni-selftest-") as tmp:
+    # On Windows, Chroma can keep its index file open until the process ends,
+    # so a leftover temporary folder is not an error.
+    with tempfile.TemporaryDirectory(prefix="najizni-selftest-", ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         for name, fn in (
             ("imports", _imports),
@@ -198,7 +201,13 @@ def _chroma(folder: Path) -> str:
     store = Chroma(collection_name="selftest", client=client,
                    embedding_function=FakeEmbeddings(size=16))
     store.add_texts(["دورة الماء", "the water cycle"], metadatas=[{"n": 1}, {"n": 2}])
-    found = store.similarity_search("water", k=2)
+    try:
+        found = store.similarity_search("water", k=2)
+    finally:
+        # Let go of the files, so the temporary folder can usually be removed.
+        del store, client
+        chromadb.api.client.SharedSystemClient.clear_system_cache()
+        gc.collect()
     if len(found) != 2:
         raise RuntimeError(f"expected 2 results, got {len(found)}")
     return f"chromadb {chromadb.__version__}"
